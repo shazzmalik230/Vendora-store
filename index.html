@@ -25,7 +25,6 @@
       <button class="icon-btn" id="search-toggle" aria-label="Search">⌕</button>
       <button class="icon-btn cart-trigger" id="cart-open" aria-label="Open cart">Bag <span id="cart-count">0</span></button>
       <button class="icon-btn profile-trigger" id="profile-open" aria-label="Open my BUSYKART">☻</button>
-      <button class="menu-btn" id="menu-toggle" aria-label="Open navigation menu" aria-controls="mobile-nav" aria-expanded="false">☰</button>
     </div>
   </header>
 
@@ -33,16 +32,6 @@
     <input id="search-input" type="search" placeholder="Search products or enter a product ID (e.g. VN-M001)">
     <button class="btn btn-dark" id="search-submit">Search</button>
   </div>
-  <nav class="mobile-nav" id="mobile-nav" aria-label="Main navigation">
-    <div class="mobile-nav-head"><strong>Explore BUSYKART</strong><button type="button" id="mobile-nav-close" class="close-btn" aria-label="Close navigation">×</button></div>
-    <a href="#shop" data-nav-category="All"><span>Shop all</span><b>›</b></a>
-    <a href="#shop" data-nav-category="Men"><span>For Him</span><b>›</b></a>
-    <a href="#shop" data-nav-category="Women"><span>For Her</span><b>›</b></a>
-    <a href="#shop" data-nav-category="Trending"><span>Trending</span><b>›</b></a>
-    <a href="#shop" data-nav-category="Home Decor"><span>Home Decor</span><b>›</b></a>
-    <a href="#shop" data-nav-category="Lifestyle"><span>Lifestyle</span><b>›</b></a>
-    <a href="policies.html"><span>Policies</span><b>↗</b></a>
-  </nav>
 
   <main>
     <section class="hero">
@@ -100,9 +89,9 @@
     <div class="cart-footer"><div class="subtotal"><span>Subtotal</span><strong id="cart-subtotal">₹0</strong></div><p class="cart-note">Shipping, taxes and final availability are confirmed by the supplier.</p><button class="btn btn-dark btn-full" id="checkout-btn">Continue to order ↗</button><p class="tiny-note">Affiliate items open the partner website and are not checked out here.</p></div>
   </aside>
 
-  <aside class="profile-drawer" id="profile-drawer" aria-label="My BUSYKART" aria-hidden="true">
-    <div class="drawer-head"><div><p class="eyebrow">YOUR SHOPPING SPACE</p><h2>My BUSYKART</h2></div><button class="close-btn" id="profile-close" aria-label="Close profile">×</button></div>
-    <div class="profile-welcome"><div class="profile-avatar">B</div><div><strong id="account-greeting">Hello, Shopper!</strong><small id="account-subtitle">Your everyday shopping space</small></div></div>
+  <aside class="profile-drawer" id="profile-drawer" aria-label="My Space" aria-hidden="true">
+    <div class="drawer-head"><div><p class="eyebrow">YOUR SHOPPING SPACE</p><h2>My Space</h2></div><button class="close-btn" id="profile-close" aria-label="Close profile">×</button></div>
+    <div class="profile-welcome"><div class="profile-avatar">B</div><div><strong id="account-greeting">Hello, Shopper!</strong><small id="account-subtitle">Your personal shopping space</small></div></div>
     <section class="account-panel" aria-label="Customer account">
       <div id="account-signed-out">
         <h3>Sign in to your account</h3>
@@ -135,14 +124,16 @@
       </div>
     </section>
     <nav class="profile-links" aria-label="Shopping shortcuts">
-      <button data-profile-action="bag"><span>🛍️</span><span><b>My Bag</b><small>View cart and checkout</small></span><i>›</i></button>
-      <button data-profile-action="recent"><span>🕘</span><span><b>Latest Products</b><small>Recently viewed products</small></span><i>›</i></button>
-      <button data-profile-action="issue"><span>💬</span><span><b>Report an Issue</b><small>Contact BUSYKART support</small></span><i>›</i></button>
-      <button data-profile-action="find"><span>⌕</span><span><b>Find a Product</b><small>Search the catalogue</small></span><i>›</i></button>
-      <button data-profile-category="Men"><span>👔</span><span><b>For Him</b><small>Men's collection</small></span><i>›</i></button>
-      <button data-profile-category="Women"><span>👜</span><span><b>For Her</b><small>Women's collection</small></span><i>›</i></button>
-      <button data-profile-category="Home Decor"><span>🏡</span><span><b>Home Decor</b><small>Make your space yours</small></span><i>›</i></button>
-      <button data-profile-category="Lifestyle"><span>✨</span><span><b>Lifestyle</b><small>Everyday finds</small></span><i>›</i></button>
+      <button data-profile-action="bag"><span class="shortcut-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l1 13H4L5 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></svg></span><span><b>My Bag</b><small>View cart and checkout</small></span><i>›</i></button>
+      <button data-profile-action="recent"><span class="shortcut-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span><b>Latest Products</b><small>Recently viewed products</small></span><i>›</i></button>
+      <button data-profile-action="issue"><span class="shortcut-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.8 8.8 0 0 1-3.5-.7L4 20l1.5-3.5A7.2 7.2 0 0 1 4 12c0-4.1 3.6-7.5 8-7.5s8 3.1 8 7Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg></span><span><b>Report an Issue</b><small>Contact BUSYKART support</small></span><i>›</i></button>
+      <button data-profile-action="find"><span class="shortcut-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg></span><span><b>Find a Product</b><small>Search the catalogue</small></span><i>›</i></button>
+      <button data-profile-category="All"><span class="shortcut-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg></span><span><b>Shop All</b><small>Browse the full collection</small></span><i>›</i></button>
+      <button data-profile-category="Trending"><span class="shortcut-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 17 6-6 4 4 8-9"/><path d="M15 6h6v6"/></svg></span><span><b>Trending</b><small>Explore popular finds</small></span><i>›</i></button>
+      <button data-profile-category="Men"><span class="shortcut-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4 4 2 4-2 4 4-3 3-2-2v11H9V9l-2 2-3-3 4-4Z"/></svg></span><span><b>For Him</b><small>Men's collection</small></span><i>›</i></button>
+      <button data-profile-category="Women"><span class="shortcut-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l2 5-5 3-5-3 2-5Z"/><path d="m12 12-3 8h6l-3-8Z"/></svg></span><span><b>For Her</b><small>Women's collection</small></span><i>›</i></button>
+      <button data-profile-category="Home Decor"><span class="shortcut-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10M9 20v-6h6v6"/></svg></span><span><b>Home Decor</b><small>Make your space yours</small></span><i>›</i></button>
+      <button data-profile-category="Lifestyle"><span class="shortcut-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></svg></span><span><b>Lifestyle</b><small>Everyday finds</small></span><i>›</i></button>
     </nav>
     <div class="profile-preferences">
       <p class="eyebrow">EXPERIENCE SETTINGS</p>
