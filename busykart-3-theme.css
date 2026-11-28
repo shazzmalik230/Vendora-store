@@ -571,3 +571,21 @@ body:has(#cart-drawer.open) {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+
+/* My Space header trigger: accessible, consistent outline user icon */
+.profile-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.profile-trigger .profile-trigger-icon {
+  width: 21px;
+  height: 21px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
