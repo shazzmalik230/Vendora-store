@@ -244,7 +244,7 @@
    }
  });
  document.addEventListener("click",e=>{if(e.target.closest(".btn,.icon-btn,.category-tile,.profile-links button")&&!e.target.closest(".quick-add"))feedback("click")});
- $("#menu-toggle").onclick=()=>$("#mobile-nav").classList.toggle("open");
+
  $("#modal-close").onclick=()=>$("#product-modal").close();
  $("#checkout-btn").onclick=()=>{if(!cart.length){notify("Your bag is empty.");return}closeCart();openCheckout(cart)};
  $("#checkout-close").onclick=()=>$("#checkout-modal").close();
