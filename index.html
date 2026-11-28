@@ -24,7 +24,12 @@
     <div class="header-actions">
       <button class="icon-btn" id="search-toggle" aria-label="Search">⌕</button>
       <button class="icon-btn cart-trigger" id="cart-open" aria-label="Open cart">Bag <span id="cart-count">0</span></button>
-      <button class="icon-btn profile-trigger" id="profile-open" aria-label="Open my BUSYKART">☻</button>
+      <button class="icon-btn profile-trigger" id="profile-open" aria-label="Open My Space" title="My Space">
+        <svg class="profile-trigger-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="8" r="3.5"></circle>
+          <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"></path>
+        </svg>
+      </button>
     </div>
   </header>
 
@@ -155,7 +160,7 @@
         <label>Email (optional)<input name="email" type="email" autocomplete="email" maxlength="180"></label>
         <label>House number, street and area *<textarea name="address_line" autocomplete="street-address" maxlength="500" required></textarea></label>
         <div class="checkout-two"><label>City *<input name="city" autocomplete="address-level2" maxlength="100" required></label><label>State *<input name="state" autocomplete="address-level1" maxlength="100" value="Punjab" required></label></div>
-        <label>PIN code *<input name="postal_code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="postal-code" required></label>
+        <label>PIN code *<input name="postal_code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="postal-code" minlength="6" required></label>
         <label>Order note (optional)<textarea name="customer_note" maxlength="500" placeholder="Any delivery instructions..."></textarea></label>
         <button class="btn btn-dark btn-full" id="place-order-btn" type="submit">Submit order request ↗</button>
         <p class="tiny-note">This form does not collect payment. Do not pay anyone until BUSYKART confirms your order through its official contact details.</p>
