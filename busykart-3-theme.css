@@ -546,3 +546,28 @@ body:has(#cart-drawer.open) {
 #profile-drawer button {
   touch-action: manipulation;
 }
+
+
+/* My Space shortcut icon system */
+#profile-drawer .profile-links button > .shortcut-icon {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: #edf4ff;
+  color: #245493;
+}
+#profile-drawer .profile-links button:nth-child(3n) > .shortcut-icon {
+  background: #fff1e8;
+  color: #d97736;
+}
+#profile-drawer .profile-links .shortcut-icon svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
