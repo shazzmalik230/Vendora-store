@@ -589,3 +589,7 @@ body:has(#cart-drawer.open) {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+/* Legal policy links in storefront footer */
+.footer-policy-links{display:flex;flex-wrap:wrap;gap:10px 18px;margin:0 0 22px;max-width:900px}.footer-policy-links a{font-size:10px;color:#dce9fb;text-decoration:none;line-height:1.7}.footer-policy-links a:hover{color:#fff;text-decoration:underline}
+@media(max-width:600px){.footer-policy-links{gap:9px 14px}.footer-policy-links a{font-size:9px}}
