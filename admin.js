@@ -86,8 +86,7 @@
   // PRODUCT MANAGEMENT
 
   async function loadProducts() {
-    $("productRows").innerHTML =
-      '<tr><td colspan="7">Loading products...</td></tr>';
+    $("productCards").innerHTML = '<p class="small">Loading products...</p>';
 
     const [pResult, sResult] = await Promise.all([
       supabase.from("products")
@@ -111,53 +110,61 @@
   }
 
   function renderProducts() {
-    const body = $("productRows");
-
-    if (!products.length) {
-      body.innerHTML =
-        '<tr><td colspan="7">No products yet. Add your first product above.</td></tr>';
+    const host = $("productCards");
+    const query = ($("productSearch")?.value || "").trim().toLowerCase();
+    const filtered = products.filter(p => [p.name,p.sku,p.category].join(" ").toLowerCase().includes(query));
+    if (!filtered.length) {
+      host.innerHTML = `<p class="small">${products.length ? "No products match your search." : "No products yet. Add your first product above."}</p>`;
       return;
     }
-
-    body.innerHTML = products.map(p => {
+    host.innerHTML = filtered.map(p => {
       const s = sourcingByProduct.get(p.id) || {};
       const sell = Number(p.selling_price || 0);
       const cost = Number(s.supplier_cost || 0);
-
-      return `
-        <tr>
-          <td>
-            <strong>${escapeHtml(p.name)}</strong>
-            <div class="small">${escapeHtml(p.category || "")}</div>
-          </td>
-          <td>${escapeHtml(p.sku)}</td>
-          <td class="price">${money(sell)}</td>
-          <td class="price">${s.supplier_cost == null ? "—" : money(cost)}</td>
-          <td class="price">${s.supplier_cost == null ? "—" : money(sell - cost)}</td>
-          <td>
-            <span class="status ${p.is_active ? "on" : ""}">
-              ${p.is_active ? "Active" : "Hidden"}
-            </span>
-          </td>
-          <td>
-            <div class="actions" style="margin:0">
-              <button class="secondary" data-edit="${p.id}" type="button">Edit</button>
-              <button class="secondary" data-toggle="${p.id}" type="button">
-                ${p.is_active ? "Hide" : "Publish"}
-              </button>
-            </div>
-          </td>
-        </tr>
-      `;
+      const image = p.image_url
+        ? `<img class="admin-thumb" src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" loading="lazy" onerror="this.remove()">`
+        : `<div class="admin-thumb admin-thumb-fallback">▧</div>`;
+      return `<article class="admin-product-card">
+        ${image}
+        <div>
+          <div class="admin-card-head"><strong>${escapeHtml(p.name)}</strong><span class="status ${p.is_active ? "on" : ""}">${p.is_active ? "Active" : "Hidden"}</span></div>
+          <div class="admin-product-meta"><span>${escapeHtml(p.sku)}</span><span>·</span><span>${escapeHtml(p.category || "Uncategorised")}</span></div>
+          <div class="admin-product-meta"><strong>${money(sell)}</strong><span>Supplier cost: ${s.supplier_cost == null ? "—" : money(cost)}</span><span>Profit: ${s.supplier_cost == null ? "—" : money(sell-cost)}</span></div>
+          <div class="admin-product-actions">
+            <button class="secondary" data-edit="${escapeHtml(p.id)}" type="button">Edit</button>
+            <button class="secondary" data-toggle="${escapeHtml(p.id)}" type="button">${p.is_active ? "Hide" : "Publish"}</button>
+            <button class="danger" data-delete-product="${escapeHtml(p.id)}" type="button">Delete</button>
+          </div>
+        </div>
+      </article>`;
     }).join("");
+    host.querySelectorAll("[data-edit]").forEach(b => b.addEventListener("click", () => editProduct(b.dataset.edit)));
+    host.querySelectorAll("[data-toggle]").forEach(b => b.addEventListener("click", () => toggleProduct(b.dataset.toggle)));
+    host.querySelectorAll("[data-delete-product]").forEach(b => b.addEventListener("click", () => deleteProduct(b.dataset.deleteProduct)));
+  }
 
-    body.querySelectorAll("[data-edit]").forEach(b =>
-      b.addEventListener("click", () => editProduct(b.dataset.edit))
-    );
+  async function deleteProduct(id) {
+    const p = products.find(x => x.id === id);
+    if (!p) return;
+    const typed = window.prompt(`Permanently delete "${p.name}"? This removes it from the catalogue. Existing order snapshots are intended to remain.
 
-    body.querySelectorAll("[data-toggle]").forEach(b =>
-      b.addEventListener("click", () => toggleProduct(b.dataset.toggle))
-    );
+Type the exact SKU to confirm: ${p.sku}`);
+    if (typed !== p.sku) {
+      if (typed !== null) notice("listNotice", "Product deletion cancelled because the SKU did not match.", true);
+      return;
+    }
+    try {
+      const { data: deleted, error } = await supabase.from("products").delete().eq("id", id).select("id").maybeSingle();
+      if (error) throw error;
+      if (!deleted) throw new Error("No product was deleted. Your Supabase admin DELETE policy may be missing or the product may already be removed.");
+      // Clean up any sourcing row left behind if the database does not cascade it.
+      const cleanup = await supabase.from("product_sourcing").delete().eq("product_id", id);
+      if (cleanup.error) console.warn("Product deleted; sourcing cleanup may need review:", cleanup.error.message);
+      notice("listNotice", `Product ${p.sku} deleted.`);
+      await loadProducts();
+    } catch (err) {
+      notice("listNotice", `Could not delete product. ${err.message || "Check admin permissions and database relationships."}`, true);
+    }
   }
 
   function editProduct(id) {
@@ -307,8 +314,7 @@
   // CUSTOMER ORDERS
 
   async function loadOrders() {
-    $("orderRows").innerHTML =
-      '<tr><td colspan="17">Loading orders...</td></tr>';
+    $("orderCards").innerHTML = '<p class="small">Loading orders...</p>';
 
     const { data, error } = await supabase
       .from("orders")
@@ -382,49 +388,75 @@
   }
 
   function renderOrders() {
-    const body = $("orderRows");
+    const host = $("orderCards");
     const filteredOrders = getFilteredOrders();
     updateOrderOverview();
     $("orderResultsCount").textContent = `Showing ${filteredOrders.length} of ${orders.length} loaded orders.`;
-
     if (!filteredOrders.length) {
-      body.innerHTML = `<tr><td colspan="17">${orders.length ? "No orders match these filters." : "No customer orders yet."}</td></tr>`;
+      host.innerHTML = `<p class="small">${orders.length ? "No orders match these filters." : "No customer orders yet."}</p>`;
       return;
     }
-
-    const statuses = [
-      "Pending", "Confirmed", "Ordered from Meesho", "Shipped", "Delivered", "Cancelled"
-    ];
-    const meeshoStatuses = [
-      "not_placed", "placed", "shipped", "delivered", "returned", "cancelled"
-    ];
+    const statuses = ["Pending", "Confirmed", "Ordered from Meesho", "Shipped", "Delivered", "Cancelled"];
+    const meeshoStatuses = ["not_placed", "placed", "shipped", "delivered", "returned", "cancelled"];
     const payoutStatuses = ["not_received", "pending", "received", "failed"];
+    host.innerHTML = filteredOrders.map(o => {
+      const p = products.find(x => x.sku === o.product_sku);
+      const image = p?.image_url
+        ? `<img class="admin-thumb" src="${escapeHtml(p.image_url)}" alt="${escapeHtml(o.product_name || "Ordered product")}" loading="lazy" onerror="this.remove()">`
+        : `<div class="admin-thumb admin-thumb-fallback">▧</div>`;
+      const shortId = o.id.slice(0,8).toUpperCase();
+      const address = [o.address_line,o.city,o.state,o.postal_code].filter(Boolean).join(", ");
+      return `<article class="admin-order-card" data-order-card="${escapeHtml(o.id)}">
+        <div class="admin-card-head"><div><strong>Order #${shortId}</strong><div class="small">${o.created_at ? new Date(o.created_at).toLocaleString("en-IN") : "Date unavailable"}</div></div><span class="status">${escapeHtml(o.status || "Pending")}</span></div>
+        <div class="admin-customer">${image}<div><strong>${escapeHtml(o.customer_name || "Customer")}</strong><div class="small">${escapeHtml(o.phone || "Phone not provided")}</div><div class="small">${escapeHtml(o.email || "Email not provided")}</div></div></div>
+        <div class="admin-details">
+          <div class="admin-detail"><span>Delivery address</span><strong>${escapeHtml(address || "Not provided")}</strong>${o.customer_note ? `<div class="small">Note: ${escapeHtml(o.customer_note)}</div>` : ""}</div>
+          <div class="admin-detail"><span>Product</span><strong>${escapeHtml(o.product_name || "Product")} × ${Number(o.quantity || 1)}</strong><div class="small">SKU: ${escapeHtml(o.product_sku || "—")}</div></div>
+          <div class="admin-detail"><span>Order total</span><strong>${money(o.total_amount)}</strong><div class="small">Unit price: ${money(o.unit_price)}</div></div>
+          <div class="admin-detail"><span>Meesho order</span><strong>${escapeHtml(o.meesho_order_id || "Not placed yet")}</strong><div class="small">${escapeHtml((o.meesho_order_status || "not_placed").replaceAll("_"," "))}</div>${o.meesho_tracking_url ? `<a href="${escapeHtml(o.meesho_tracking_url)}" target="_blank" rel="noopener">Open tracking ↗</a>` : ""}</div>
+        </div>
+        <div class="admin-order-controls">
+          <div class="field"><label>BUSYKART status</label><select data-order-status="${escapeHtml(o.id)}">${statuses.map(v => `<option value="${escapeHtml(v)}" ${o.status === v ? "selected" : ""}>${escapeHtml(v)}</option>`).join("")}</select></div>
+          <div class="field"><label>Payout status</label><select data-order-field="margin_payout_status" data-order-id="${escapeHtml(o.id)}">${payoutStatuses.map(v => `<option value="${v}" ${(o.margin_payout_status || "not_received") === v ? "selected" : ""}>${v.replace("_"," ").toUpperCase()}</option>`).join("")}</select></div>
+          <div class="field"><label>Meesho order ID</label><input data-order-field="meesho_order_id" data-order-id="${escapeHtml(o.id)}" value="${escapeHtml(o.meesho_order_id || "")}" placeholder="Meesho order ID"></div>
+          <div class="field"><label>Meesho status</label><select data-order-field="meesho_order_status" data-order-id="${escapeHtml(o.id)}">${meeshoStatuses.map(v => `<option value="${v}" ${(o.meesho_order_status || "not_placed") === v ? "selected" : ""}>${v.replaceAll("_"," ").toUpperCase()}</option>`).join("")}</select></div>
+          <div class="field"><label>Tracking URL</label><input type="url" data-order-field="meesho_tracking_url" data-order-id="${escapeHtml(o.id)}" value="${escapeHtml(o.meesho_tracking_url || "")}" placeholder="https://..."></div>
+          <div class="field"><label>Expected margin (₹)</label><input type="number" min="0" step="0.01" data-order-field="expected_margin" data-order-id="${escapeHtml(o.id)}" value="${o.expected_margin ?? ""}"></div>
+          <div class="field"><label>Received margin (₹)</label><input type="number" min="0" step="0.01" data-order-field="received_margin" data-order-id="${escapeHtml(o.id)}" value="${o.received_margin ?? ""}"></div>
+          <div class="field"><label>Delivered at</label><input type="datetime-local" data-order-field="delivered_at" data-order-id="${escapeHtml(o.id)}" value="${toDateTimeLocal(o.delivered_at)}"></div>
+          <div class="field"><label>Margin received at</label><input type="datetime-local" data-order-field="margin_received_at" data-order-id="${escapeHtml(o.id)}" value="${toDateTimeLocal(o.margin_received_at)}"></div>
+          <div class="field wide-control"><label>Internal admin note</label><input data-order-note="${escapeHtml(o.id)}" value="${escapeHtml(o.admin_note || "")}" maxlength="500" placeholder="Internal note"></div>
+          <div class="actions wide-control"><button type="button" data-save-order="${escapeHtml(o.id)}">Save order updates</button><button type="button" class="danger" data-delete-order="${escapeHtml(o.id)}">Delete test order</button></div>
+        </div>
+      </article>`;
+    }).join("");
+    host.querySelectorAll("[data-save-order]").forEach(btn => btn.addEventListener("click", () => saveOrder(btn.dataset.saveOrder)));
+    host.querySelectorAll("[data-delete-order]").forEach(btn => btn.addEventListener("click", () => deleteOrder(btn.dataset.deleteOrder)));
+  }
 
-    body.innerHTML = filteredOrders.map(o => `
-      <tr>
-        <td><strong>${escapeHtml(o.id.slice(0, 8).toUpperCase())}</strong><div class="small">${escapeHtml(o.product_sku || "")}</div></td>
-        <td><strong>${escapeHtml(o.customer_name)}</strong><div class="small">${escapeHtml(o.phone)}</div><div class="small">${escapeHtml(o.email || "")}</div></td>
-        <td>${escapeHtml(o.address_line)}, ${escapeHtml(o.city)}, ${escapeHtml(o.state)} - ${escapeHtml(o.postal_code)}<div class="small">${escapeHtml(o.customer_note || "")}</div></td>
-        <td>${escapeHtml(o.product_name || "Product")} × ${Number(o.quantity)}</td>
-        <td class="price">${money(o.total_amount)}</td>
-        <td>${o.created_at ? new Date(o.created_at).toLocaleString("en-IN") : "—"}</td>
-        <td><select data-order-status="${o.id}">${statuses.map(v => `<option value="${escapeHtml(v)}" ${o.status === v ? "selected" : ""}>${escapeHtml(v)}</option>`).join("")}</select></td>
-        <td><input data-order-note="${o.id}" value="${escapeHtml(o.admin_note || "")}" maxlength="500" placeholder="Internal note"></td>
-        <td><input data-order-field="meesho_order_id" data-order-id="${o.id}" value="${escapeHtml(o.meesho_order_id || "")}" placeholder="Meesho order ID"></td>
-        <td><select data-order-field="meesho_order_status" data-order-id="${o.id}">${meeshoStatuses.map(v => `<option value="${v}" ${(o.meesho_order_status || "not_placed") === v ? "selected" : ""}>${v.replace("_", " ").toUpperCase()}</option>`).join("")}</select></td>
-        <td><input type="url" data-order-field="meesho_tracking_url" data-order-id="${o.id}" value="${escapeHtml(o.meesho_tracking_url || "")}" placeholder="Tracking URL"></td>
-        <td><input type="number" min="0" step="0.01" data-order-field="expected_margin" data-order-id="${o.id}" value="${o.expected_margin ?? ""}" placeholder="Expected ₹"></td>
-        <td><input type="number" min="0" step="0.01" data-order-field="received_margin" data-order-id="${o.id}" value="${o.received_margin ?? ""}" placeholder="Received ₹"></td>
-        <td><select data-order-field="margin_payout_status" data-order-id="${o.id}">${payoutStatuses.map(v => `<option value="${v}" ${(o.margin_payout_status || "not_received") === v ? "selected" : ""}>${v.replace("_", " ").toUpperCase()}</option>`).join("")}</select></td>
-        <td><input type="datetime-local" data-order-field="delivered_at" data-order-id="${o.id}" value="${toDateTimeLocal(o.delivered_at)}"></td>
-        <td><input type="datetime-local" data-order-field="margin_received_at" data-order-id="${o.id}" value="${toDateTimeLocal(o.margin_received_at)}"></td>
-        <td><button type="button" data-save-order="${o.id}">Save</button></td>
-      </tr>
-    `).join("");
+  async function deleteOrder(id) {
+    const order = orders.find(o => o.id === id);
+    if (!order) return;
+    const shortId = id.slice(0,8).toUpperCase();
+    const typed = window.prompt(`Permanently delete this order? This cannot be undone.
+Customer: ${order.customer_name || "Unknown"}
+Order: ${shortId}
 
-    body.querySelectorAll("[data-save-order]").forEach(btn => {
-      btn.addEventListener("click", () => saveOrder(btn.dataset.saveOrder));
-    });
+Only delete an order you have confirmed is a test order. Type ${shortId} to continue.`);
+    if (typed !== shortId) {
+      if (typed !== null) notice("ordersNotice", "Order deletion cancelled because the ID did not match.", true);
+      return;
+    }
+    try {
+      const { data: deleted, error } = await supabase.from("orders").delete().eq("id", id).select("id").maybeSingle();
+      if (error) throw error;
+      if (!deleted) throw new Error("No order was deleted. Your Supabase admin DELETE policy may be missing or the order may already be removed.");
+      orders = orders.filter(o => o.id !== id);
+      renderOrders();
+      notice("ordersNotice", `Test order ${shortId} deleted.`);
+    } catch (err) {
+      notice("ordersNotice", `Could not delete order. ${err.message || "Check that your admin account has delete permission."}`, true);
+    }
   }
 
   function csvCell(value) {
@@ -675,6 +707,7 @@
     }
   });
 
+  $("productSearch").addEventListener("input", renderProducts);
   $("orderSearch").addEventListener("input", renderOrders);
   $("orderStatusFilter").addEventListener("change", renderOrders);
   $("payoutStatusFilter").addEventListener("change", renderOrders);
