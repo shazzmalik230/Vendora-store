@@ -3,10 +3,14 @@
  const cfg = window.VENDORA_CONFIG || {};
  const $ = s => document.querySelector(s);
  const money = n => new Intl.NumberFormat(cfg.currencyLocale || "en-IN",{style:"currency",currency:cfg.currency||"INR",maximumFractionDigits:0}).format(n);
- let cart = JSON.parse(localStorage.getItem("vendora-cart") || "[]");
+ let cart = [];
+ try { cart = JSON.parse(localStorage.getItem("vendora-cart") || "[]"); } catch (_) { cart = []; }
  let supabaseClient = (window.supabase?.createClient && cfg.supabaseUrl && cfg.supabasePublishableKey) ? window.supabase.createClient(cfg.supabaseUrl,cfg.supabasePublishableKey) : null;
  let currentSession = null;
  let currentProfile = null;
+ let cartSyncReady = false;
+ let cartSaveTimer = null;
+ let pendingCheckoutItems = [];
  let checkoutItems = [];
  let activeQuery = "";
  let activeCategory = "All";
@@ -20,7 +24,54 @@
    if(vibrationEnabled&&navigator.vibrate){try{navigator.vibrate(kind==="success"?[18,35,18]:kind==="open"?12:8)}catch(e){}}
  }
  function notify(msg){toast.textContent=msg;toast.classList.add("show");clearTimeout(notify.t);notify.t=setTimeout(()=>toast.classList.remove("show"),2300)}
- function saveCart(){localStorage.setItem("vendora-cart",JSON.stringify(cart));renderCart()}
+ function saveCart(){
+   localStorage.setItem("vendora-cart",JSON.stringify(cart));
+   renderCart();
+   if(currentSession?.user && cartSyncReady) scheduleCustomerCartSave();
+ }
+ function mergeCartItems(primary, secondary){
+   const merged = new Map();
+   [...(Array.isArray(primary)?primary:[]), ...(Array.isArray(secondary)?secondary:[])].forEach(item=>{
+     if(!item || typeof item.id!=="string" || !Number.isFinite(Number(item.qty))) return;
+     const id=item.id, qty=Math.max(1,Math.min(99,Math.floor(Number(item.qty))));
+     merged.set(id,Math.min(99,Math.max(merged.get(id)||0,qty)));
+   });
+   return [...merged.entries()].map(([id,qty])=>({id,qty})).filter(x=>!products.length || productById(x.id));
+ }
+ async function loadCustomerCart(session){
+   if(!session?.user || !supabaseClient) { cartSyncReady=false; return; }
+   cartSyncReady=false;
+   const localItems=cart.slice();
+   const {data,error}=await supabaseClient.from("customer_carts").select("cart_items").eq("user_id",session.user.id).maybeSingle();
+   if(error) throw error;
+   const remoteItems=Array.isArray(data?.cart_items)?data.cart_items:[];
+   cart=mergeCartItems(remoteItems,localItems);
+   const {error:saveError}=await supabaseClient.from("customer_carts").upsert({
+     user_id:session.user.id,cart_items:cart,updated_at:new Date().toISOString()
+   },{onConflict:"user_id"});
+   if(saveError) throw saveError;
+   cartSyncReady=true;
+   localStorage.setItem("vendora-cart",JSON.stringify(cart));
+   renderCart();
+ }
+ function scheduleCustomerCartSave(){
+   clearTimeout(cartSaveTimer);
+   cartSaveTimer=setTimeout(async()=>{
+     if(!currentSession?.user || !cartSyncReady || !supabaseClient) return;
+     const snapshot=cart.map(x=>({id:x.id,qty:x.qty}));
+     const {error}=await supabaseClient.from("customer_carts").upsert({
+       user_id:currentSession.user.id,cart_items:snapshot,updated_at:new Date().toISOString()
+     },{onConflict:"user_id"});
+     if(error){console.error("Could not sync customer bag:",error.message);notify("Your bag is saved on this device, but cloud sync failed.");}
+   },450);
+ }
+ async function clearCustomerCloudCart(){
+   if(!currentSession?.user || !supabaseClient) return;
+   const {error}=await supabaseClient.from("customer_carts").upsert({
+     user_id:currentSession.user.id,cart_items:[],updated_at:new Date().toISOString()
+   },{onConflict:"user_id"});
+   if(error) console.warn("Could not clear saved customer bag:",error.message);
+ }
  function productById(id){return products.find(p=>p.id.toLowerCase()===id.toLowerCase())}
  function productCard(p){return `<article class="product-card" data-open="${p.id}"><div class="product-visual" style="--tone:${p.tone}">${p.imageUrl?`<img src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" style="width:100%;height:100%;object-fit:cover">`:`<span class="product-emoji">${p.emoji}</span>`}<span class="product-badge">${escapeHtml(p.badge||p.category)}</span><button class="quick-add" data-action="add" data-id="${p.id}">Add to bag +</button></div><div class="product-info"><div class="product-info-top"><div><h3>${escapeHtml(p.name)}</h3><span class="product-id">${p.id}</span></div><span class="product-price">${money(p.price)}</span></div><div class="product-kind">${"BUSYKART selection · Order enquiry"}</div></div></article>`}
  function renderProducts(){
@@ -73,6 +124,8 @@
    if(error)console.warn("Could not load customer profile:",error.message);
    currentProfile=data||null;
    renderAccount(session);
+   try { await loadCustomerCart(session); }
+   catch(err){ cartSyncReady=false; console.error("Customer bag sync failed:",err); notify("Your saved bag could not be loaded. Please refresh or contact support."); }
  }
  async function loadCustomerOrders(){
    const area=$("#account-orders");
@@ -99,7 +152,9 @@
      currentSession=session||null;
      if(event==="SIGNED_IN"||event==="TOKEN_REFRESHED"||event==="INITIAL_SESSION"){
        loadCustomerAccount(session).catch(err=>console.error(err));
-     }else if(event==="SIGNED_OUT"){currentProfile=null;renderAccount(null);$("#account-orders").hidden=true;}
+     }else if(event==="SIGNED_OUT"){
+     currentProfile=null;cartSyncReady=false;cart=[];localStorage.removeItem("vendora-cart");renderCart();renderAccount(null);$("#account-orders").hidden=true;
+   }
    });
  }
  async function requestCustomerOtp(event){
@@ -130,6 +185,10 @@
      $("#account-otp-form").hidden=true;$("#account-otp").value="";
      setAccountMessage("#account-auth-message","");
      notify("You are signed in to BUSYKART.");
+     if(pendingCheckoutItems.length){
+       const items=pendingCheckoutItems.slice();pendingCheckoutItems=[];
+       closeProfile();openCheckout(items);
+     }
    }catch(err){console.error(err);setAccountMessage("#account-auth-message",err.message||"The code could not be verified. Request a new code.",true)}
    finally{button.disabled=false;button.textContent="Verify and sign in"}
  }
@@ -150,8 +209,8 @@
  async function signOutCustomer(){
    const {error}=await supabaseClient.auth.signOut();
    if(error){setAccountMessage("#account-profile-message",error.message,true);return}
-   currentSession=null;currentProfile=null;renderAccount(null);$("#account-orders").hidden=true;
-   notify("You have signed out.");
+   currentSession=null;currentProfile=null;cartSyncReady=false;cart=[];localStorage.removeItem("vendora-cart");renderCart();renderAccount(null);$("#account-orders").hidden=true;
+   notify("You have signed out. Your saved bag remains linked to your account.");
  }
  function sendWhatsApp(items){
    const number=(cfg.whatsappNumber||"").replace(/\D/g,"");
@@ -163,6 +222,13 @@
  }
  function openCheckout(items){
    checkoutItems=items.map(x=>({id:x.id,qty:x.qty}));
+   if(!currentSession?.user){
+     pendingCheckoutItems=checkoutItems.slice();
+     notify("Please sign in with your email to continue to checkout.");
+     openProfile();
+     $("#account-email")?.focus();
+     return;
+   }
    const rows=checkoutItems.map(x=>{const p=productById(x.id);return p?`${escapeHtml(p.name)} × ${x.qty} · ${money(p.price*x.qty)}`:""}).filter(Boolean);
    const total=checkoutItems.reduce((sum,x)=>{const p=productById(x.id);return sum+(p?p.price*x.qty:0)},0);
    $("#checkout-summary").innerHTML=rows.join("<br>")+`<hr><strong>Estimated product total: ${money(total)}</strong>`;
@@ -181,11 +247,17 @@
    if(!/^[0-9]{6}$/.test(customer.postal_code)){message.textContent="Enter a valid 6-digit PIN code.";message.classList.add("error");return;}
    button.disabled=true;button.textContent="Submitting...";
    try{
-     const {data:sessionData}=await supabaseClient.auth.getSession();
-     const signedInUser=sessionData?.session?.user||null;
-     const orderCustomer={...customer};
-     if(signedInUser&&!orderCustomer.email)orderCustomer.email=signedInUser.email||"";
-     const payload=checkoutItems.map(item=>{const p=productById(item.id);return {product_id:p.databaseId,quantity:item.qty,selected_variant:{},...orderCustomer,user_id:signedInUser?.id||null};});
+     const {data:sessionData,error:sessionError}=await supabaseClient.auth.getSession();
+     if(sessionError) throw sessionError;
+     const signedInUser=sessionData?.session?.user||currentSession?.user||null;
+     if(!signedInUser){
+       pendingCheckoutItems=checkoutItems.slice();
+       $("#checkout-modal").close();
+       openProfile();
+       throw new Error("Please sign in with your email OTP before placing an order.");
+     }
+     const orderCustomer={...customer,email:customer.email||signedInUser.email||""};
+     const payload=checkoutItems.map(item=>{const p=productById(item.id);return {product_id:p.databaseId,quantity:item.qty,selected_variant:{},...orderCustomer,user_id:signedInUser.id,is_test:false};});
      if(payload.some(x=>!x.product_id))throw new Error("A product could not be verified. Refresh the page and try again.");
      const {error}=await supabaseClient.from("orders").insert(payload);
      if(error)throw error;
@@ -193,8 +265,9 @@
      message.classList.add("success");
      feedback("success");
      cart=[];saveCart();localStorage.removeItem("vendora-cart");
+     await clearCustomerCloudCart();
      formElement.reset();
-     checkoutItems=[];
+     checkoutItems=[];pendingCheckoutItems=[];
    }catch(err){console.error(err);message.textContent=err.message||"We could not submit your order. Please try again.";message.classList.add("error");}
    finally{button.disabled=false;button.textContent="Submit order request ↗";}
  }
@@ -261,9 +334,14 @@
      if(!response.ok)throw new Error(`Catalogue request failed (${response.status})`);
      const rows=await response.json();
      products=rows.map(r=>({databaseId:r.id,id:r.sku||r.id,name:r.name,category:r.category||"Lifestyle",price:Number(r.selling_price||0),compareAt:r.compare_at_price?Number(r.compare_at_price):null,type:"direct",emoji:"✳",tone:"#e4e9e4",badge:"BUSYKART PICK",description:r.description||"",imageUrl:r.image_url||""})).filter(p=>p.id&&p.name&&p.price>=0);
-     const stored=JSON.parse(localStorage.getItem("vendora-cart")||"[]");
-     cart=stored.filter(item=>products.some(p=>p.id===item.id));
+     if(!currentSession?.user){
+       const stored=JSON.parse(localStorage.getItem("vendora-cart")||"[]");
+       cart=stored.filter(item=>products.some(p=>p.id===item.id));
+     } else {
+       cart=cart.filter(item=>products.some(p=>p.id===item.id));
+     }
      renderProducts();renderCart();
+     if(currentSession?.user && cartSyncReady) scheduleCustomerCartSave();
      if(!products.length){grid.innerHTML="<p class=\"empty-state\">New finds are being added. Please check back soon.</p>";}
    }catch(err){console.error(err);grid.innerHTML="<p>We couldn't load the catalogue. Please try again later.</p>";notify("Unable to load products from the store catalogue.")}
  }
