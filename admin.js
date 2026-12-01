@@ -1,349 +1,766 @@
 (() => {
- let products = [];
- const cfg = window.VENDORA_CONFIG || {};
- const $ = s => document.querySelector(s);
- const money = n => new Intl.NumberFormat(cfg.currencyLocale || "en-IN",{style:"currency",currency:cfg.currency||"INR",maximumFractionDigits:0}).format(n);
- let cart = [];
- try { cart = JSON.parse(localStorage.getItem("vendora-cart") || "[]"); } catch (_) { cart = []; }
- let supabaseClient = (window.supabase?.createClient && cfg.supabaseUrl && cfg.supabasePublishableKey) ? window.supabase.createClient(cfg.supabaseUrl,cfg.supabasePublishableKey) : null;
- let currentSession = null;
- let currentProfile = null;
- let cartSyncReady = false;
- let cartSaveTimer = null;
- let pendingCheckoutItems = [];
- let checkoutItems = [];
- let activeQuery = "";
- let activeCategory = "All";
- let recentlyViewed = JSON.parse(localStorage.getItem("busykart-recent") || "[]");
- let soundEnabled = localStorage.getItem("busykart-sound") !== "off";
- let vibrationEnabled = localStorage.getItem("busykart-vibration") !== "off";
- const grid=$("#product-grid"), toast=$("#toast");
- const escapeHtml = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
- function feedback(kind="click"){
-   if(soundEnabled){try{const Ctx=window.AudioContext||window.webkitAudioContext;if(Ctx){const ctx=new Ctx();const osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sine";osc.frequency.value=kind==="success"?660:kind==="open"?520:420;gain.gain.setValueAtTime(0.0001,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(kind==="success"?0.045:0.025,ctx.currentTime+0.012);gain.gain.exponentialRampToValueAtTime(0.0001,ctx.currentTime+0.09);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+0.1);osc.onended=()=>ctx.close();}}catch(e){}}
-   if(vibrationEnabled&&navigator.vibrate){try{navigator.vibrate(kind==="success"?[18,35,18]:kind==="open"?12:8)}catch(e){}}
- }
- function notify(msg){toast.textContent=msg;toast.classList.add("show");clearTimeout(notify.t);notify.t=setTimeout(()=>toast.classList.remove("show"),2300)}
- function saveCart(){
-   localStorage.setItem("vendora-cart",JSON.stringify(cart));
-   renderCart();
-   if(currentSession?.user && cartSyncReady) scheduleCustomerCartSave();
- }
- function mergeCartItems(primary, secondary){
-   const merged = new Map();
-   [...(Array.isArray(primary)?primary:[]), ...(Array.isArray(secondary)?secondary:[])].forEach(item=>{
-     if(!item || typeof item.id!=="string" || !Number.isFinite(Number(item.qty))) return;
-     const id=item.id, qty=Math.max(1,Math.min(99,Math.floor(Number(item.qty))));
-     merged.set(id,Math.min(99,Math.max(merged.get(id)||0,qty)));
-   });
-   return [...merged.entries()].map(([id,qty])=>({id,qty})).filter(x=>!products.length || productById(x.id));
- }
- async function loadCustomerCart(session){
-   if(!session?.user || !supabaseClient) { cartSyncReady=false; return; }
-   cartSyncReady=false;
-   const localItems=cart.slice();
-   const {data,error}=await supabaseClient.from("customer_carts").select("cart_items").eq("user_id",session.user.id).maybeSingle();
-   if(error) throw error;
-   const remoteItems=Array.isArray(data?.cart_items)?data.cart_items:[];
-   cart=mergeCartItems(remoteItems,localItems);
-   const {error:saveError}=await supabaseClient.from("customer_carts").upsert({
-     user_id:session.user.id,cart_items:cart,updated_at:new Date().toISOString()
-   },{onConflict:"user_id"});
-   if(saveError) throw saveError;
-   cartSyncReady=true;
-   localStorage.setItem("vendora-cart",JSON.stringify(cart));
-   renderCart();
- }
- function scheduleCustomerCartSave(){
-   clearTimeout(cartSaveTimer);
-   cartSaveTimer=setTimeout(async()=>{
-     if(!currentSession?.user || !cartSyncReady || !supabaseClient) return;
-     const snapshot=cart.map(x=>({id:x.id,qty:x.qty}));
-     const {error}=await supabaseClient.from("customer_carts").upsert({
-       user_id:currentSession.user.id,cart_items:snapshot,updated_at:new Date().toISOString()
-     },{onConflict:"user_id"});
-     if(error){console.error("Could not sync customer bag:",error.message);notify("Your bag is saved on this device, but cloud sync failed.");}
-   },450);
- }
- async function clearCustomerCloudCart(){
-   if(!currentSession?.user || !supabaseClient) return;
-   const {error}=await supabaseClient.from("customer_carts").upsert({
-     user_id:currentSession.user.id,cart_items:[],updated_at:new Date().toISOString()
-   },{onConflict:"user_id"});
-   if(error) console.warn("Could not clear saved customer bag:",error.message);
- }
- function productById(id){return products.find(p=>p.id.toLowerCase()===id.toLowerCase())}
- function productCard(p){return `<article class="product-card" data-open="${p.id}"><div class="product-visual" style="--tone:${p.tone}">${p.imageUrl?`<img src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" style="width:100%;height:100%;object-fit:cover">`:`<span class="product-emoji">${p.emoji}</span>`}<span class="product-badge">${escapeHtml(p.badge||p.category)}</span><button class="quick-add" data-action="add" data-id="${p.id}">Add to bag +</button></div><div class="product-info"><div class="product-info-top"><div><h3>${escapeHtml(p.name)}</h3><span class="product-id">${p.id}</span></div><span class="product-price">${money(p.price)}</span></div><div class="product-kind">${"BUSYKART selection · Order enquiry"}</div></div></article>`}
- function renderProducts(){
-   let list=products.filter(p=>(activeCategory==="All"||p.category===activeCategory)&&(p.name+" "+p.id+" "+p.category).toLowerCase().includes(activeQuery));
-   const sort=$("#sort-filter")?.value;
-   if(sort==="low")list.sort((a,b)=>a.price-b.price);if(sort==="high")list.sort((a,b)=>b.price-a.price);
-   grid.innerHTML=list.map(productCard).join("");$("#empty-state").hidden=list.length>0;
- }
- function showProduct(p){
-   recentlyViewed=[p.id,...recentlyViewed.filter(id=>id!==p.id)].slice(0,12);
-   localStorage.setItem("busykart-recent",JSON.stringify(recentlyViewed));
-   feedback("open");
-   const modal=$("#product-modal");
-   $("#modal-content").innerHTML=`<div class="modal-layout"><div class="modal-art" style="--tone:${p.tone}">${p.imageUrl?`<img src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.name)}" style="width:100%;height:100%;object-fit:cover">`:p.emoji}</div><div class="modal-details"><span class="eyebrow">${escapeHtml(p.category)} / ${p.id}</span><h2>${escapeHtml(p.name)}</h2><span class="modal-id">BUSYKART PRODUCT</span><div class="modal-price">${money(p.price)} ${p.compareAt?`<del style="font-size:12px;color:#9aa2a0;font-weight:400;margin-left:7px">${money(p.compareAt)}</del>`:""}</div><p>${escapeHtml(p.description)}</p><p><b>Product ID:</b> ${p.id}</p><div class="modal-actions"><button class="btn btn-dark" id="modal-add">Add to bag +</button><button class="btn" style="background:#e9eee8" id="modal-order">Buy now ↗</button></div><p class="tiny-note">Supplier availability, delivery fee, payment method and return terms must be confirmed before order acceptance.</p></div></div>`;
-   $("#modal-add").onclick=()=>{addToCart(p.id);modal.close()};$("#modal-order").onclick=()=>{modal.close();openCheckout([{id:p.id,qty:1}])}
-   modal.showModal();
- }
- function addToCart(id){const p=productById(id);if(!p){notify("This product is no longer available.");return}let row=cart.find(x=>x.id===id);if(row)row.qty++;else cart.push({id,qty:1});saveCart();feedback("success");notify("Added to your bag.")}
- function renderCart(){
-   const count=cart.reduce((s,x)=>s+x.qty,0);$("#cart-count").textContent=count;$("#drawer-count").textContent=`(${count})`;
-   const valid=cart.map(x=>({...x,p:productById(x.id)})).filter(x=>x.p);
-   $("#cart-items").innerHTML=valid.length?valid.map(({id,qty,p})=>`<div class="cart-row"><div class="cart-thumb" style="background:${p.tone}">${p.imageUrl?`<img src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy">`:p.emoji}</div><div><h4>${escapeHtml(p.name)}</h4><small>${p.id} · ${money(p.price)}</small><div class="qty-controls"><button data-qty="-1" data-id="${id}">−</button><span>${qty}</span><button data-qty="1" data-id="${id}">+</button></div></div><button class="remove" data-remove="${id}">Remove</button></div>`).join(""):`<p style="color:#7c8988;font-size:12px;padding:25px 0">Your bag is waiting for a good find.</p>`;
-   $("#cart-subtotal").textContent=money(valid.reduce((s,x)=>s+x.p.price*x.qty,0));
- }
- function openProfile(){closeCart();$("#profile-drawer").classList.add("open");$("#overlay").classList.add("show");$("#profile-drawer").setAttribute("aria-hidden","false")}
- function closeProfile(){$("#profile-drawer").classList.remove("open");$("#profile-drawer").setAttribute("aria-hidden","true");if(!$("#cart-drawer").classList.contains("open"))$("#overlay").classList.remove("show")}
- function openCart(){closeProfile();$("#cart-drawer").classList.add("open");$("#overlay").classList.add("show");$("#cart-drawer").setAttribute("aria-hidden","false")}
- function closeCart(){$("#cart-drawer").classList.remove("open");$("#cart-drawer").setAttribute("aria-hidden","true");if(!$("#profile-drawer").classList.contains("open"))$("#overlay").classList.remove("show")}
+  "use strict";
 
- function setAccountMessage(id,text,isError=false){
-   const el=$(id);if(!el)return;el.textContent=text;el.classList.toggle("error",!!isError);
- }
- function renderAccount(session){
-   currentSession=session||null;
-   const signedIn=!!currentSession?.user;
-   $("#account-signed-out").hidden=signedIn;
-   $("#account-signed-in").hidden=!signedIn;
-   $("#account-greeting").textContent=signedIn?(currentProfile?.full_name||"Welcome back!"):"Hello, Shopper!";
-   $("#account-subtitle").textContent=signedIn?"Your BUSYKART account":"Your everyday shopping space";
-   if(signedIn){
-     $("#account-email-label").textContent=currentSession.user.email||"Signed-in customer";
-     $("#account-name").value=currentProfile?.full_name||"";
-     $("#account-phone").value=currentProfile?.phone||"";
-   }
- }
- async function loadCustomerAccount(session){
-   currentSession=session||null;currentProfile=null;
-   if(!session?.user){renderAccount(null);return}
-   const {data,error}=await supabaseClient.from("profiles").select("*").eq("id",session.user.id).maybeSingle();
-   if(error)console.warn("Could not load customer profile:",error.message);
-   currentProfile=data||null;
-   renderAccount(session);
-   try { await loadCustomerCart(session); }
-   catch(err){ cartSyncReady=false; console.error("Customer bag sync failed:",err); notify("Your saved bag could not be loaded. Please refresh or contact support."); }
- }
- async function loadCustomerOrders(){
-   const area=$("#account-orders");
-   if(!currentSession?.user){area.innerHTML='<p class="account-muted">Sign in to view your orders.</p>';return}
-   area.innerHTML='<p class="account-muted">Loading your orders...</p>';
-   const {data,error}=await supabaseClient.from("orders").select("*").eq("user_id",currentSession.user.id).order("created_at",{ascending:false}).limit(30);
-   if(error){console.error(error);area.innerHTML='<p class="account-muted">Orders could not be loaded. Please try again.</p>';return}
-   if(!data?.length){area.innerHTML='<p class="account-muted">No orders are linked to this account yet. Orders placed while signed out will not appear here.</p>';return}
-   area.innerHTML=data.map(order=>{
-     const title=escapeHtml(order.product_name||order.product_sku||"BUSYKART order");
-     const date=order.created_at?new Date(order.created_at).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"Date unavailable";
-     const amount=Number(order.total_amount||order.unit_price||0);
-     const status=escapeHtml(order.status||"Received");
-     const tracking=typeof order.meesho_tracking_url==="string"&&/^https?:\/\//i.test(order.meesho_tracking_url)?`<a href="${escapeHtml(order.meesho_tracking_url)}" target="_blank" rel="noopener">Track order ↗</a>`:"";
-     return `<article class="account-order"><strong>${title}</strong><small>${date} · Qty ${Number(order.quantity||1)} · ${money(amount)}<br>Status: ${status}</small>${tracking}</article>`;
-   }).join("");
- }
- async function initCustomerAuth(){
-   if(!supabaseClient){$("#account-email-form").querySelector("button").disabled=true;setAccountMessage("#account-auth-message","Account service is not configured.",true);return}
-   const {data,error}=await supabaseClient.auth.getSession();
-   if(error)console.warn("Could not read login session:",error.message);
-   await loadCustomerAccount(data?.session||null);
-   supabaseClient.auth.onAuthStateChange((event,session)=>{
-     currentSession=session||null;
-     if(event==="SIGNED_IN"||event==="TOKEN_REFRESHED"||event==="INITIAL_SESSION"){
-       loadCustomerAccount(session).catch(err=>console.error(err));
-     }else if(event==="SIGNED_OUT"){
-     currentProfile=null;cartSyncReady=false;cart=[];localStorage.removeItem("vendora-cart");renderCart();renderAccount(null);$("#account-orders").hidden=true;
-   }
-   });
- }
- async function requestCustomerOtp(event){
-   event.preventDefault();
-   const email=$("#account-email").value.trim().toLowerCase(),button=$("#account-send-code");
-   if(!email)return;
-   button.disabled=true;button.textContent="Sending...";
-   setAccountMessage("#account-auth-message","");
-   try{
-     const {error}=await supabaseClient.auth.signInWithOtp({email,options:{shouldCreateUser:true,emailRedirectTo:window.location.origin+"/"}});
-     if(error)throw error;
-     $("#account-email").value=email;
-     $("#account-otp-form").hidden=false;
-     $("#account-otp").focus();
-     setAccountMessage("#account-auth-message","A verification code has been sent to your email. Check your inbox and spam folder.");
-   }catch(err){console.error(err);setAccountMessage("#account-auth-message",err.message||"Could not send the code. Please try again.",true)}
-   finally{button.disabled=false;button.textContent="Send OTP"}
- }
- async function verifyCustomerOtp(event){
-   event.preventDefault();
-   const email=$("#account-email").value.trim().toLowerCase(),token=$("#account-otp").value.trim(),button=$("#account-verify-code");
-   if(!/^[0-9]{8}$/.test(token)){setAccountMessage("#account-auth-message","Enter the 8-digit code from your email.",true);return}
-   button.disabled=true;button.textContent="Verifying...";
-   try{
-     const {data,error}=await supabaseClient.auth.verifyOtp({email,token,type:"email"});
-     if(error)throw error;
-     await loadCustomerAccount(data.session);
-     $("#account-otp-form").hidden=true;$("#account-otp").value="";
-     setAccountMessage("#account-auth-message","");
-     notify("You are signed in to BUSYKART.");
-     if(pendingCheckoutItems.length){
-       const items=pendingCheckoutItems.slice();pendingCheckoutItems=[];
-       closeProfile();openCheckout(items);
-     }
-   }catch(err){console.error(err);setAccountMessage("#account-auth-message",err.message||"The code could not be verified. Request a new code.",true)}
-   finally{button.disabled=false;button.textContent="Verify and sign in"}
- }
- async function saveCustomerProfile(event){
-   event.preventDefault();
-   if(!currentSession?.user)return;
-   const button=event.submitter||event.currentTarget.querySelector("button[type=submit]");
-   if(button){button.disabled=true;button.textContent="Saving..."}
-   const record={id:currentSession.user.id,email:currentSession.user.email,full_name:$("#account-name").value.trim(),phone:$("#account-phone").value.trim(),updated_at:new Date().toISOString()};
-   try{
-     const {data,error}=await supabaseClient.from("profiles").upsert(record,{onConflict:"id"}).select().single();
-     if(error)throw error;
-     currentProfile=data;renderAccount(currentSession);
-     setAccountMessage("#account-profile-message","Profile saved.");
-   }catch(err){console.error(err);setAccountMessage("#account-profile-message",err.message||"Could not save your profile.",true)}
-   finally{if(button){button.disabled=false;button.textContent="Save profile"}}
- }
- async function signOutCustomer(){
-   const {error}=await supabaseClient.auth.signOut();
-   if(error){setAccountMessage("#account-profile-message",error.message,true);return}
-   currentSession=null;currentProfile=null;cartSyncReady=false;cart=[];localStorage.removeItem("vendora-cart");renderCart();renderAccount(null);$("#account-orders").hidden=true;
-   notify("You have signed out. Your saved bag remains linked to your account.");
- }
- function sendWhatsApp(items){
-   const number=(cfg.whatsappNumber||"").replace(/\D/g,"");
-   if(!number||number.includes("XXXXXXXX")){notify("Set your WhatsApp number in config.js before accepting orders.");return}
-   const lines=items.map(x=>{const p=productById(x.id);return `${p.name} (${p.id}) x ${x.qty} — ${money(p.price*x.qty)}`});
-   const total=items.reduce((s,x)=>s+productById(x.id).price*x.qty,0);
-   const msg=`Hello ${cfg.brand||"BUSYKART"}, I want to enquire/place an order:\n${lines.join("\n")}\nEstimated product total: ${money(total)}\nPlease confirm stock, shipping, payment and return terms.`;
-   window.open(`https://wa.me/${number}?text=${encodeURIComponent(msg)}`,"_blank","noopener");
- }
- function openCheckout(items){
-   checkoutItems=items.map(x=>({id:x.id,qty:x.qty}));
-   if(!currentSession?.user){
-     pendingCheckoutItems=checkoutItems.slice();
-     notify("Please sign in with your email to continue to checkout.");
-     openProfile();
-     $("#account-email")?.focus();
-     return;
-   }
-   const rows=checkoutItems.map(x=>{const p=productById(x.id);return p?`${escapeHtml(p.name)} × ${x.qty} · ${money(p.price*x.qty)}`:""}).filter(Boolean);
-   const total=checkoutItems.reduce((sum,x)=>{const p=productById(x.id);return sum+(p?p.price*x.qty:0)},0);
-   $("#checkout-summary").innerHTML=rows.join("<br>")+`<hr><strong>Estimated product total: ${money(total)}</strong>`;
-   $("#checkout-message").textContent="";$("#checkout-message").className="checkout-message";
-   $("#checkout-modal").showModal();
- }
- async function submitOrders(event){
-   event.preventDefault();
-  const formElement = event.currentTarget;
-   const message=$("#checkout-message"), button=$("#place-order-btn");
-   message.textContent="";message.className="checkout-message";
-   if(!supabaseClient){message.textContent="Order service is not configured. Please contact BUSYKART.";message.classList.add("error");return;}
-   const form=new FormData(event.currentTarget), customer={};
-   ["customer_name","phone","email","address_line","city","state","postal_code","customer_note"].forEach(k=>customer[k]=(form.get(k)||"").trim());
-   if(!/^[+]?[0-9 ()-]{10,18}$/.test(customer.phone)){message.textContent="Enter a valid mobile number.";message.classList.add("error");return;}
-   if(!/^[0-9]{6}$/.test(customer.postal_code)){message.textContent="Enter a valid 6-digit PIN code.";message.classList.add("error");return;}
-   button.disabled=true;button.textContent="Submitting...";
-   try{
-     const {data:sessionData,error:sessionError}=await supabaseClient.auth.getSession();
-     if(sessionError) throw sessionError;
-     const signedInUser=sessionData?.session?.user||currentSession?.user||null;
-     if(!signedInUser){
-       pendingCheckoutItems=checkoutItems.slice();
-       $("#checkout-modal").close();
-       openProfile();
-       throw new Error("Please sign in with your email OTP before placing an order.");
-     }
-     const orderCustomer={...customer,email:customer.email||signedInUser.email||""};
-     const payload=checkoutItems.map(item=>{const p=productById(item.id);return {product_id:p.databaseId,quantity:item.qty,selected_variant:{},...orderCustomer,user_id:signedInUser.id,is_test:false};});
-     if(payload.some(x=>!x.product_id))throw new Error("A product could not be verified. Refresh the page and try again.");
-     const {error}=await supabaseClient.from("orders").insert(payload);
-     if(error)throw error;
-     message.textContent="Order request received. BUSYKART will contact you to confirm availability and delivery.";
-     message.classList.add("success");
-     feedback("success");
-     cart=[];saveCart();localStorage.removeItem("vendora-cart");
-     await clearCustomerCloudCart();
-     formElement.reset();
-     checkoutItems=[];pendingCheckoutItems=[];
-   }catch(err){console.error(err);message.textContent=err.message||"We could not submit your order. Please try again.";message.classList.add("error");}
-   finally{button.disabled=false;button.textContent="Submit order request ↗";}
- }
- grid.addEventListener("click",e=>{
-   const action=e.target.closest("[data-action]");
-   if(action){e.stopPropagation();const p=productById(action.dataset.id);if(action.dataset.action==="add"&&p)addToCart(p.id);return}
-   const card=e.target.closest("[data-open]");if(card){const p=productById(card.dataset.open);if(p)showProduct(p)}
- });
- document.addEventListener("click",e=>{
-   const q=e.target.closest("[data-qty]");if(q){const row=cart.find(x=>x.id===q.dataset.id);if(row){row.qty+=Number(q.dataset.qty);if(row.qty<=0)cart=cart.filter(x=>x.id!==row.id);saveCart()}}
-   const r=e.target.closest("[data-remove]");if(r){cart=cart.filter(x=>x.id!==r.dataset.remove);saveCart()}
-   const cat=e.target.closest("[data-category],[data-nav-category]");if(cat){activeCategory=cat.dataset.category||cat.dataset.navCategory;$("#category-filter").value=activeCategory;renderProducts();$("#shop").scrollIntoView({behavior:"smooth"});$("#mobile-nav").classList.remove("open")}
- });
- $("#category-filter").onchange=e=>{activeCategory=e.target.value;renderProducts()};
- $("#sort-filter").onchange=renderProducts;
- function doSearch(value){const v=value.trim();if(!v)return;const p=productById(v);if(p){showProduct(p);return}activeQuery=v.toLowerCase();activeCategory="All";$("#category-filter").value="All";renderProducts();$("#shop").scrollIntoView({behavior:"smooth"})}
- $("#search-toggle").onclick=()=>{$("#search-bar").classList.toggle("open");$("#search-input").focus()};
- $("#search-submit").onclick=()=>doSearch($("#search-input").value);
- $("#search-input").addEventListener("keydown",e=>{if(e.key==="Enter")doSearch(e.target.value)});
- $("#id-search-form").onsubmit=e=>{e.preventDefault();const id=$("#id-search").value.trim();const p=productById(id);if(p)showProduct(p);else notify("We couldn't find that product ID.")};
- $("#cart-open").onclick=openCart;$("#cart-close").onclick=closeCart;$("#overlay").onclick=()=>{closeCart();closeProfile()};
- $("#profile-open").onclick=openProfile;$("#profile-close").onclick=closeProfile;
- $("#account-email-form").addEventListener("submit",requestCustomerOtp);
- $("#account-otp-form").addEventListener("submit",verifyCustomerOtp);
- $("#account-change-email").onclick=()=>{$("#account-otp-form").hidden=true;$("#account-otp").value="";setAccountMessage("#account-auth-message","Enter the email address you want to use.");$("#account-email").focus()};
- $("#account-profile-form").addEventListener("submit",saveCustomerProfile);
- $("#account-signout").onclick=signOutCustomer;
- $("#account-orders-toggle").onclick=()=>{const panel=$("#account-orders");panel.hidden=!panel.hidden;if(!panel.hidden)loadCustomerOrders()};
- $("#sound-toggle").checked=soundEnabled;$("#vibration-toggle").checked=vibrationEnabled;
- $("#sound-toggle").onchange=e=>{soundEnabled=e.target.checked;localStorage.setItem("busykart-sound",soundEnabled?"on":"off");if(soundEnabled)feedback("success")};
- $("#vibration-toggle").onchange=e=>{vibrationEnabled=e.target.checked;localStorage.setItem("busykart-vibration",vibrationEnabled?"on":"off");if(vibrationEnabled)feedback("success")};
- $("#profile-drawer").addEventListener("click",e=>{
-   const action=e.target.closest("[data-profile-action]");
-   const category=e.target.closest("[data-profile-category]");
-   if(category){activeCategory=category.dataset.profileCategory;$("#category-filter").value=activeCategory;activeQuery="";renderProducts();closeProfile();$("#shop").scrollIntoView({behavior:"smooth"});return}
-   if(!action)return;
-   const key=action.dataset.profileAction;
-   closeProfile();
-   if(key==="bag")openCart();
-   if(key==="find"){$("#search-bar").classList.add("open");$("#search-input").focus()}
-   if(key==="issue"){window.open(`https://wa.me/${(cfg.whatsappNumber||"").replace(/\D/g,"")}?text=${encodeURIComponent("Hello BUSYKART, I need help with an issue.")}`,"_blank","noopener")}
-   if(key==="recent"){
-     const recent=recentlyViewed.map(productById).filter(Boolean);
-     if(!recent.length){notify("Your recently viewed list is empty.");return}
-     activeQuery="";activeCategory="All";$("#category-filter").value="All";renderProducts();
-     grid.innerHTML=recent.map(productCard).join("");$("#shop").scrollIntoView({behavior:"smooth"});
-   }
- });
- document.addEventListener("click",e=>{if(e.target.closest(".btn,.icon-btn,.category-tile,.profile-links button")&&!e.target.closest(".quick-add"))feedback("click")});
+  const cfg = window.VENDORA_CONFIG || {};
+  const $ = id => document.getElementById(id);
 
- $("#modal-close").onclick=()=>$("#product-modal").close();
- $("#checkout-btn").onclick=()=>{if(!cart.length){notify("Your bag is empty.");return}closeCart();openCheckout(cart)};
- $("#checkout-close").onclick=()=>$("#checkout-modal").close();
- $("#checkout-form").addEventListener("submit",submitOrders);
- $("#instagram-link").href=cfg.instagramUrl||"#";
- $("#year").textContent=new Date().getFullYear();
- renderCart();
- initCustomerAuth().catch(err=>console.error("Customer account initialization failed:",err));
- async function loadProducts(){
-   const key=cfg.supabasePublishableKey, url=cfg.supabaseUrl;
-   if(!key||!url){grid.innerHTML="<p>Store catalogue is not configured yet.</p>";return}
-   try{
-     const response=await fetch(`${url}/rest/v1/products?select=*&is_active=eq.true&order=created_at.desc`,{headers:{apikey:key,Authorization:`Bearer ${key}`}});
-     if(!response.ok)throw new Error(`Catalogue request failed (${response.status})`);
-     const rows=await response.json();
-     products=rows.map(r=>({databaseId:r.id,id:r.sku||r.id,name:r.name,category:r.category||"Lifestyle",price:Number(r.selling_price||0),compareAt:r.compare_at_price?Number(r.compare_at_price):null,type:"direct",emoji:"✳",tone:"#e4e9e4",badge:"BUSYKART PICK",description:r.description||"",imageUrl:r.image_url||""})).filter(p=>p.id&&p.name&&p.price>=0);
-     if(!currentSession?.user){
-       const stored=JSON.parse(localStorage.getItem("vendora-cart")||"[]");
-       cart=stored.filter(item=>products.some(p=>p.id===item.id));
-     } else {
-       cart=cart.filter(item=>products.some(p=>p.id===item.id));
-     }
-     renderProducts();renderCart();
-     if(currentSession?.user && cartSyncReady) scheduleCustomerCartSave();
-     if(!products.length){grid.innerHTML="<p class=\"empty-state\">New finds are being added. Please check back soon.</p>";}
-   }catch(err){console.error(err);grid.innerHTML="<p>We couldn't load the catalogue. Please try again later.</p>";notify("Unable to load products from the store catalogue.")}
- }
- loadProducts();
+  const loginPanel = $("loginPanel");
+  const dashboard = $("dashboard");
+
+  let supabase = null;
+  let products = [];
+  let sourcingByProduct = new Map();
+  let orders = [];
+
+  function notice(id, message, error = false) {
+    const el = $(id);
+    el.textContent = message;
+    el.classList.toggle("error", error);
+    el.style.display = "block";
+  }
+
+  function clearNotice(id) {
+    const el = $(id);
+    el.textContent = "";
+    el.style.display = "none";
+    el.classList.remove("error");
+  }
+
+  function money(value) {
+    return new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 2
+    }).format(Number(value || 0));
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    }[c]));
+  }
+
+  function toDateTimeLocal(value) {
+    if (!value) return "";
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+
+    return new Date(
+      date.getTime() - date.getTimezoneOffset() * 60000
+    ).toISOString().slice(0, 16);
+  }
+
+  function fromDateTimeLocal(value) {
+    if (!value) return null;
+
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+
+  function updateProfit() {
+    const sell = Number($("sellingPrice").value);
+    const cost = Number($("supplierCost").value);
+
+    $("profitPreview").value =
+      $("sellingPrice").value !== "" &&
+      $("supplierCost").value !== ""
+        ? money(sell - cost)
+        : "Enter both prices";
+  }
+
+  function resetForm() {
+    $("productForm").reset();
+    $("productId").value = "";
+    $("isActive").checked = true;
+    $("formTitle").textContent = "Add a product";
+    $("saveButton").textContent = "Save product";
+    $("profitPreview").value = "Enter both prices";
+    clearNotice("formNotice");
+  }
+
+  // PRODUCT MANAGEMENT
+
+  async function loadProducts() {
+    $("productCards").innerHTML = '<p class="small">Loading products...</p>';
+
+    const [pResult, sResult] = await Promise.all([
+      supabase.from("products")
+        .select("id,sku,name,category,description,image_url,selling_price,compare_at_price,variants,is_active")
+        .order("created_at", { ascending: false }),
+
+      supabase.from("product_sourcing")
+        .select("product_id,supplier_name,supplier_url,supplier_cost,internal_notes")
+    ]);
+
+    if (pResult.error) throw pResult.error;
+    if (sResult.error) throw sResult.error;
+
+    products = pResult.data || [];
+
+    sourcingByProduct = new Map(
+      (sResult.data || []).map(x => [x.product_id, x])
+    );
+
+    renderProducts();
+  }
+
+  function renderProducts() {
+    const host = $("productCards");
+    const query = ($("productSearch")?.value || "").trim().toLowerCase();
+    const filtered = products.filter(p => [p.name,p.sku,p.category].join(" ").toLowerCase().includes(query));
+    if (!filtered.length) {
+      host.innerHTML = `<p class="small">${products.length ? "No products match your search." : "No products yet. Add your first product above."}</p>`;
+      return;
+    }
+    host.innerHTML = filtered.map(p => {
+      const s = sourcingByProduct.get(p.id) || {};
+      const sell = Number(p.selling_price || 0);
+      const cost = Number(s.supplier_cost || 0);
+      const image = p.image_url
+        ? `<img class="admin-thumb" src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" loading="lazy" onerror="this.remove()">`
+        : `<div class="admin-thumb admin-thumb-fallback">▧</div>`;
+      return `<article class="admin-product-card">
+        ${image}
+        <div>
+          <div class="admin-card-head"><strong>${escapeHtml(p.name)}</strong><span class="status ${p.is_active ? "on" : ""}">${p.is_active ? "Active" : "Hidden"}</span></div>
+          <div class="admin-product-meta"><span>${escapeHtml(p.sku)}</span><span>·</span><span>${escapeHtml(p.category || "Uncategorised")}</span></div>
+          <div class="admin-product-meta"><strong>${money(sell)}</strong><span>Supplier cost: ${s.supplier_cost == null ? "—" : money(cost)}</span><span>Profit: ${s.supplier_cost == null ? "—" : money(sell-cost)}</span></div>
+          <div class="admin-product-actions">
+            <button class="secondary" data-edit="${escapeHtml(p.id)}" type="button">Edit</button>
+            <button class="secondary" data-toggle="${escapeHtml(p.id)}" type="button">${p.is_active ? "Hide" : "Publish"}</button>
+            <button class="danger" data-delete-product="${escapeHtml(p.id)}" type="button">Delete</button>
+          </div>
+        </div>
+      </article>`;
+    }).join("");
+    host.querySelectorAll("[data-edit]").forEach(b => b.addEventListener("click", () => editProduct(b.dataset.edit)));
+    host.querySelectorAll("[data-toggle]").forEach(b => b.addEventListener("click", () => toggleProduct(b.dataset.toggle)));
+    host.querySelectorAll("[data-delete-product]").forEach(b => b.addEventListener("click", () => deleteProduct(b.dataset.deleteProduct)));
+  }
+
+  async function deleteProduct(id) {
+    const p = products.find(x => x.id === id);
+    if (!p) return;
+    const typed = window.prompt(`Permanently delete "${p.name}"? This removes it from the catalogue. Existing order snapshots are intended to remain.
+
+Type the exact SKU to confirm: ${p.sku}`);
+    if (typed !== p.sku) {
+      if (typed !== null) notice("listNotice", "Product deletion cancelled because the SKU did not match.", true);
+      return;
+    }
+    try {
+      const { data: deleted, error } = await supabase.from("products").delete().eq("id", id).select("id").maybeSingle();
+      if (error) throw error;
+      if (!deleted) throw new Error("No product was deleted. Your Supabase admin DELETE policy may be missing or the product may already be removed.");
+      // Clean up any sourcing row left behind if the database does not cascade it.
+      const cleanup = await supabase.from("product_sourcing").delete().eq("product_id", id);
+      if (cleanup.error) console.warn("Product deleted; sourcing cleanup may need review:", cleanup.error.message);
+      notice("listNotice", `Product ${p.sku} deleted.`);
+      await loadProducts();
+    } catch (err) {
+      notice("listNotice", `Could not delete product. ${err.message || "Check admin permissions and database relationships."}`, true);
+    }
+  }
+
+  function editProduct(id) {
+    const p = products.find(x => x.id === id);
+    if (!p) return;
+
+    const s = sourcingByProduct.get(id) || {};
+
+    $("productId").value = p.id;
+    $("sku").value = p.sku || "";
+    $("name").value = p.name || "";
+    $("category").value = p.category || "Other";
+    $("imageUrl").value = p.image_url || "";
+    $("description").value = p.description || "";
+    $("sellingPrice").value = p.selling_price ?? "";
+    $("comparePrice").value = p.compare_at_price ?? "";
+    $("supplierName").value = s.supplier_name || "";
+    $("supplierCost").value = s.supplier_cost ?? "";
+    $("supplierUrl").value = s.supplier_url || "";
+    $("internalNotes").value = s.internal_notes || "";
+
+    $("variants").value = p.variants
+      ? JSON.stringify(p.variants, null, 2)
+      : "";
+
+    $("isActive").checked = !!p.is_active;
+    $("formTitle").textContent = "Edit product";
+    $("saveButton").textContent = "Update product";
+
+    updateProfit();
+    clearNotice("formNotice");
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function saveProduct(event) {
+    event.preventDefault();
+    clearNotice("formNotice");
+
+    const button = $("saveButton");
+    button.disabled = true;
+
+    try {
+      let variants = null;
+
+      if ($("variants").value.trim()) {
+        variants = JSON.parse($("variants").value);
+      }
+
+      const payload = {
+        sku: $("sku").value.trim(),
+        name: $("name").value.trim(),
+        category: $("category").value,
+        description: $("description").value.trim() || null,
+        image_url: $("imageUrl").value.trim() || null,
+        selling_price: Number($("sellingPrice").value),
+        compare_at_price: $("comparePrice").value === ""
+          ? null
+          : Number($("comparePrice").value),
+        variants,
+        is_active: $("isActive").checked
+      };
+
+      let saved;
+
+      if ($("productId").value) {
+        const result = await supabase
+          .from("products")
+          .update(payload)
+          .eq("id", $("productId").value)
+          .select("id")
+          .single();
+
+        if (result.error) throw result.error;
+        saved = { id: result.data.id };
+
+      } else {
+        const result = await supabase
+          .from("products")
+          .insert(payload)
+          .select("id")
+          .single();
+
+        if (result.error) throw result.error;
+        saved = { id: result.data.id };
+      }
+
+      const sourcing = {
+        product_id: saved.id,
+        supplier_name: $("supplierName").value.trim() || null,
+        supplier_url: $("supplierUrl").value.trim() || null,
+        supplier_cost: $("supplierCost").value === ""
+          ? null
+          : Number($("supplierCost").value),
+        internal_notes: $("internalNotes").value.trim() || null
+      };
+
+      const sourceResult = await supabase
+        .from("product_sourcing")
+        .upsert(sourcing, { onConflict: "product_id" });
+
+      if (sourceResult.error) {
+        throw new Error(
+          "Product saved, but private sourcing details were not saved: " +
+          sourceResult.error.message
+        );
+      }
+
+      notice(
+        "formNotice",
+        "Product and private sourcing details saved successfully."
+      );
+
+      resetForm();
+      await loadProducts();
+
+    } catch (err) {
+      notice("formNotice", err.message || "Could not save product.", true);
+
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function toggleProduct(id) {
+    const p = products.find(x => x.id === id);
+    if (!p) return;
+
+    const { error } = await supabase
+      .from("products")
+      .update({ is_active: !p.is_active })
+      .eq("id", id);
+
+    if (error) {
+      notice("listNotice", error.message, true);
+      return;
+    }
+
+    notice(
+      "listNotice",
+      `Product ${!p.is_active ? "published" : "hidden"} successfully.`
+    );
+
+    await loadProducts();
+  }
+
+  // CUSTOMER ORDERS
+
+  async function loadOrders() {
+    $("orderCards").innerHTML = '<p class="small">Loading orders...</p>';
+
+    const { data, error } = await supabase
+      .from("orders")
+      .select(`
+        id,
+        product_sku,
+        product_name,
+        quantity,
+        customer_name,
+        phone,
+        email,
+        address_line,
+        city,
+        state,
+        postal_code,
+        customer_note,
+        unit_price,
+        total_amount,
+        status,
+        admin_note,
+        created_at,
+        meesho_order_id,
+        meesho_order_status,
+        meesho_tracking_url,
+        expected_margin,
+        received_margin,
+        margin_payout_status,
+        delivered_at,
+        margin_received_at
+      `)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) throw error;
+
+    orders = data || [];
+    renderOrders();
+  }
+
+  function updateOrderOverview() {
+    const total = orders.length;
+    const pending = orders.filter(o => ["Pending", "Confirmed"].includes(o.status)).length;
+    const delivered = orders.filter(o => o.status === "Delivered").length;
+    const expected = orders.reduce((sum, o) => sum + Number(o.expected_margin || 0), 0);
+    const received = orders.reduce((sum, o) => sum + Number(o.received_margin || 0), 0);
+
+    $("statTotalOrders").textContent = String(total);
+    $("statPendingOrders").textContent = String(pending);
+    $("statDeliveredOrders").textContent = String(delivered);
+    $("statExpectedMargin").textContent = money(expected);
+    $("statReceivedMargin").textContent = money(received);
+    $("overviewCaption").textContent = `Based on ${total} order${total === 1 ? "" : "s"} currently loaded (maximum 100).`;
+  }
+
+  function getFilteredOrders() {
+    const query = $("orderSearch").value.trim().toLowerCase();
+    const status = $("orderStatusFilter").value;
+    const payout = $("payoutStatusFilter").value;
+
+    return orders.filter(o => {
+      const searchable = [
+        o.id, o.id?.slice(0, 8), o.customer_name, o.phone, o.email,
+        o.product_name, o.product_sku, o.meesho_order_id,
+        o.city, o.state, o.postal_code
+      ].join(" ").toLowerCase();
+
+      return (!query || searchable.includes(query)) &&
+        (!status || o.status === status) &&
+        (!payout || (o.margin_payout_status || "not_received") === payout);
+    });
+  }
+
+  function renderOrders() {
+    const host = $("orderCards");
+    const filteredOrders = getFilteredOrders();
+    updateOrderOverview();
+    $("orderResultsCount").textContent = `Showing ${filteredOrders.length} of ${orders.length} loaded orders.`;
+    if (!filteredOrders.length) {
+      host.innerHTML = `<p class="small">${orders.length ? "No orders match these filters." : "No customer orders yet."}</p>`;
+      return;
+    }
+    const statuses = ["Pending", "Confirmed", "Ordered from Meesho", "Shipped", "Delivered", "Cancelled"];
+    const meeshoStatuses = ["not_placed", "placed", "shipped", "delivered", "returned", "cancelled"];
+    const payoutStatuses = ["not_received", "pending", "received", "failed"];
+    host.innerHTML = filteredOrders.map(o => {
+      const p = products.find(x => x.sku === o.product_sku);
+      const image = p?.image_url
+        ? `<img class="admin-thumb" src="${escapeHtml(p.image_url)}" alt="${escapeHtml(o.product_name || "Ordered product")}" loading="lazy" onerror="this.remove()">`
+        : `<div class="admin-thumb admin-thumb-fallback">▧</div>`;
+      const shortId = o.id.slice(0,8).toUpperCase();
+      const address = [o.address_line,o.city,o.state,o.postal_code].filter(Boolean).join(", ");
+      return `<article class="admin-order-card" data-order-card="${escapeHtml(o.id)}">
+        <div class="admin-card-head"><div><strong>Order #${shortId}</strong><div class="small">${o.created_at ? new Date(o.created_at).toLocaleString("en-IN") : "Date unavailable"}</div></div><span class="status">${escapeHtml(o.status || "Pending")}</span></div>
+        <div class="admin-customer">${image}<div><strong>${escapeHtml(o.customer_name || "Customer")}</strong><div class="small">${escapeHtml(o.phone || "Phone not provided")}</div><div class="small">${escapeHtml(o.email || "Email not provided")}</div></div></div>
+        <div class="admin-details">
+          <div class="admin-detail"><span>Delivery address</span><strong>${escapeHtml(address || "Not provided")}</strong>${o.customer_note ? `<div class="small">Note: ${escapeHtml(o.customer_note)}</div>` : ""}</div>
+          <div class="admin-detail"><span>Product</span><strong>${escapeHtml(o.product_name || "Product")} × ${Number(o.quantity || 1)}</strong><div class="small">SKU: ${escapeHtml(o.product_sku || "—")}</div></div>
+          <div class="admin-detail"><span>Order total</span><strong>${money(o.total_amount)}</strong><div class="small">Unit price: ${money(o.unit_price)}</div></div>
+          <div class="admin-detail"><span>Meesho order</span><strong>${escapeHtml(o.meesho_order_id || "Not placed yet")}</strong><div class="small">${escapeHtml((o.meesho_order_status || "not_placed").replaceAll("_"," "))}</div>${o.meesho_tracking_url ? `<a href="${escapeHtml(o.meesho_tracking_url)}" target="_blank" rel="noopener">Open tracking ↗</a>` : ""}</div>
+        </div>
+        <div class="admin-order-controls">
+          <div class="field"><label>BUSYKART status</label><select data-order-status="${escapeHtml(o.id)}">${statuses.map(v => `<option value="${escapeHtml(v)}" ${o.status === v ? "selected" : ""}>${escapeHtml(v)}</option>`).join("")}</select></div>
+          <div class="field"><label>Payout status</label><select data-order-field="margin_payout_status" data-order-id="${escapeHtml(o.id)}">${payoutStatuses.map(v => `<option value="${v}" ${(o.margin_payout_status || "not_received") === v ? "selected" : ""}>${v.replace("_"," ").toUpperCase()}</option>`).join("")}</select></div>
+          <div class="field"><label>Meesho order ID</label><input data-order-field="meesho_order_id" data-order-id="${escapeHtml(o.id)}" value="${escapeHtml(o.meesho_order_id || "")}" placeholder="Meesho order ID"></div>
+          <div class="field"><label>Meesho status</label><select data-order-field="meesho_order_status" data-order-id="${escapeHtml(o.id)}">${meeshoStatuses.map(v => `<option value="${v}" ${(o.meesho_order_status || "not_placed") === v ? "selected" : ""}>${v.replaceAll("_"," ").toUpperCase()}</option>`).join("")}</select></div>
+          <div class="field"><label>Tracking URL</label><input type="url" data-order-field="meesho_tracking_url" data-order-id="${escapeHtml(o.id)}" value="${escapeHtml(o.meesho_tracking_url || "")}" placeholder="https://..."></div>
+          <div class="field"><label>Expected margin (₹)</label><input type="number" min="0" step="0.01" data-order-field="expected_margin" data-order-id="${escapeHtml(o.id)}" value="${o.expected_margin ?? ""}"></div>
+          <div class="field"><label>Received margin (₹)</label><input type="number" min="0" step="0.01" data-order-field="received_margin" data-order-id="${escapeHtml(o.id)}" value="${o.received_margin ?? ""}"></div>
+          <div class="field"><label>Delivered at</label><input type="datetime-local" data-order-field="delivered_at" data-order-id="${escapeHtml(o.id)}" value="${toDateTimeLocal(o.delivered_at)}"></div>
+          <div class="field"><label>Margin received at</label><input type="datetime-local" data-order-field="margin_received_at" data-order-id="${escapeHtml(o.id)}" value="${toDateTimeLocal(o.margin_received_at)}"></div>
+          <div class="field wide-control"><label>Internal admin note</label><input data-order-note="${escapeHtml(o.id)}" value="${escapeHtml(o.admin_note || "")}" maxlength="500" placeholder="Internal note"></div>
+          <div class="actions wide-control"><button type="button" data-save-order="${escapeHtml(o.id)}">Save order updates</button><button type="button" class="danger" data-delete-order="${escapeHtml(o.id)}">Delete test order</button></div>
+        </div>
+      </article>`;
+    }).join("");
+    host.querySelectorAll("[data-save-order]").forEach(btn => btn.addEventListener("click", () => saveOrder(btn.dataset.saveOrder)));
+    host.querySelectorAll("[data-delete-order]").forEach(btn => btn.addEventListener("click", () => deleteOrder(btn.dataset.deleteOrder)));
+  }
+
+  async function deleteOrder(id) {
+    const order = orders.find(o => o.id === id);
+    if (!order) return;
+    const shortId = id.slice(0,8).toUpperCase();
+    const typed = window.prompt(`Permanently delete this order? This cannot be undone.
+Customer: ${order.customer_name || "Unknown"}
+Order: ${shortId}
+
+Only delete an order you have confirmed is a test order. Type ${shortId} to continue.`);
+    if (typed !== shortId) {
+      if (typed !== null) notice("ordersNotice", "Order deletion cancelled because the ID did not match.", true);
+      return;
+    }
+    try {
+      const { data: deleted, error } = await supabase.from("orders").delete().eq("id", id).select("id").maybeSingle();
+      if (error) throw error;
+      if (!deleted) throw new Error("No order was deleted. Your Supabase admin DELETE policy may be missing or the order may already be removed.");
+      orders = orders.filter(o => o.id !== id);
+      renderOrders();
+      notice("ordersNotice", `Test order ${shortId} deleted.`);
+    } catch (err) {
+      notice("ordersNotice", `Could not delete order. ${err.message || "Check that your admin account has delete permission."}`, true);
+    }
+  }
+
+  function csvCell(value) {
+    let text = String(value ?? "");
+    // Prevent spreadsheet formula execution when a cell begins with a formula marker.
+    if (/^[=+@\-]/.test(text)) text = "'" + text;
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+
+  function exportOrdersCsv() {
+    const rows = getFilteredOrders();
+    if (!rows.length) {
+      notice("ordersNotice", "There are no matching orders to export.", true);
+      return;
+    }
+
+    const columns = [
+      ["BUSYKART Order ID", o => o.id], ["Customer", o => o.customer_name],
+      ["Phone", o => o.phone], ["Email", o => o.email], ["Address", o => o.address_line],
+      ["City", o => o.city], ["State", o => o.state], ["PIN Code", o => o.postal_code],
+      ["Product SKU", o => o.product_sku], ["Product", o => o.product_name],
+      ["Quantity", o => o.quantity], ["Unit Price", o => o.unit_price],
+      ["Total Amount", o => o.total_amount], ["BUSYKART Status", o => o.status],
+      ["Admin Note", o => o.admin_note], ["Meesho Order ID", o => o.meesho_order_id],
+      ["Meesho Status", o => o.meesho_order_status], ["Tracking URL", o => o.meesho_tracking_url],
+      ["Expected Margin", o => o.expected_margin], ["Received Margin", o => o.received_margin],
+      ["Payout Status", o => o.margin_payout_status], ["Placed At", o => o.created_at],
+      ["Delivered At", o => o.delivered_at], ["Margin Received At", o => o.margin_received_at]
+    ];
+
+    const csv = [columns.map(c => csvCell(c[0])).join(","), ...rows.map(o => columns.map(c => csvCell(c[1](o))).join(","))].join("\r\n");
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `busykart-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    notice("ordersNotice", `Exported ${rows.length} order${rows.length === 1 ? "" : "s"} to CSV.`);
+  }
+
+  async function saveOrder(id) {
+    const button = document.querySelector(
+      `[data-save-order="${id}"]`
+    );
+
+    button.disabled = true;
+
+    try {
+      const getField = field => {
+        const element = document.querySelector(
+          `[data-order-field="${field}"][data-order-id="${id}"]`
+        );
+
+        if (!element) {
+          throw new Error("Missing order field: " + field);
+        }
+
+        return element.value;
+      };
+
+      const expected = getField("expected_margin");
+      const received = getField("received_margin");
+
+      if (
+        (expected !== "" &&
+          (!Number.isFinite(Number(expected)) || Number(expected) < 0)) ||
+        (received !== "" &&
+          (!Number.isFinite(Number(received)) || Number(received) < 0))
+      ) {
+        throw new Error(
+          "Please enter valid, non-negative margin amounts."
+        );
+      }
+
+      const updates = {
+        status: document.querySelector(
+          `[data-order-status="${id}"]`
+        ).value,
+
+        admin_note: document.querySelector(
+          `[data-order-note="${id}"]`
+        ).value.trim() || null,
+
+        meesho_order_id:
+          getField("meesho_order_id").trim() || null,
+
+        meesho_order_status:
+          getField("meesho_order_status"),
+
+        meesho_tracking_url:
+          getField("meesho_tracking_url").trim() || null,
+
+        expected_margin:
+          expected === "" ? null : Number(expected),
+
+        received_margin:
+          received === "" ? null : Number(received),
+
+        margin_payout_status:
+          getField("margin_payout_status"),
+
+        delivered_at:
+          fromDateTimeLocal(getField("delivered_at")),
+
+        margin_received_at:
+          fromDateTimeLocal(getField("margin_received_at"))
+      };
+
+      const { error } = await supabase
+        .from("orders")
+        .update(updates)
+        .eq("id", id);
+
+      if (error) throw error;
+
+      const order = orders.find(o => o.id === id);
+
+      if (order) {
+        Object.assign(order, updates);
+      }
+
+      notice(
+        "ordersNotice",
+        "Order and Meesho details saved successfully."
+      );
+
+    } catch (err) {
+      notice(
+        "ordersNotice",
+        err.message || "Could not update order.",
+        true
+      );
+
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  // AUTHENTICATION AND DASHBOARD
+
+  async function showDashboard(session) {
+    if (!session) {
+      loginPanel.style.display = "block";
+      dashboard.style.display = "none";
+      return;
+    }
+
+    loginPanel.style.display = "none";
+    dashboard.style.display = "block";
+
+    try {
+      await loadProducts();
+      await loadOrders();
+
+    } catch (err) {
+      notice(
+        "listNotice",
+        "Could not load admin data: " + (err.message || err),
+        true
+      );
+    }
+  }
+
+  async function init() {
+    if (
+      !cfg.supabaseUrl ||
+      !cfg.supabasePublishableKey ||
+      !window.supabase?.createClient
+    ) {
+      $("setupWarning").classList.remove("hidden");
+      loginPanel.classList.add("hidden");
+      return;
+    }
+
+    supabase = window.supabase.createClient(
+      cfg.supabaseUrl,
+      cfg.supabasePublishableKey
+    );
+
+    const {
+      data: { session }
+    } = await supabase.auth.getSession();
+
+    await showDashboard(session);
+
+    supabase.auth.onAuthStateChange((_event, session) => {
+      showDashboard(session);
+    });
+  }
+
+  // EVENT LISTENERS
+
+  $("forgotPasswordButton").addEventListener("click", async () => {
+    clearNotice("loginNotice");
+
+    if (!supabase) {
+      notice("loginNotice", "Supabase is not initialized. Please refresh and try again.", true);
+      return;
+    }
+
+    const email = $("email").value.trim();
+    if (!email) {
+      notice("loginNotice", "Enter your admin email address first, then select Forgot password?", true);
+      $("email").focus();
+      return;
+    }
+
+    const button = $("forgotPasswordButton");
+    button.disabled = true;
+    button.textContent = "Sending recovery email...";
+
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin + "/reset-password.html"
+      });
+
+      if (error) throw error;
+
+      notice(
+        "loginNotice",
+        "If an account exists for this email, Supabase has sent a password recovery link. Open the newest email on this device. The link should open the BUSYKART Reset Password page, not the storefront homepage."
+      );
+    } catch (err) {
+      notice("loginNotice", err.message || "Could not send the recovery email.", true);
+    } finally {
+      button.disabled = false;
+      button.textContent = "Forgot password?";
+    }
+  });
+
+  $("loginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+
+    clearNotice("loginNotice");
+    $("loginButton").disabled = true;
+
+    try {
+      if (!supabase) {
+        throw new Error("Supabase is not initialized. Check config.js.");
+      }
+
+      const { error } = await supabase.auth.signInWithPassword({
+        email: $("email").value.trim(),
+        password: $("password").value
+      });
+
+      if (error) {
+        notice("loginNotice", error.message, true);
+      }
+
+    } catch (err) {
+      notice("loginNotice", err.message || "Login failed.", true);
+
+    } finally {
+      $("loginButton").disabled = false;
+    }
+  });
+
+  $("logoutButton").addEventListener("click", async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) notice("loginNotice", error.message, true);
+  });
+
+  $("productForm").addEventListener("submit", saveProduct);
+  $("resetButton").addEventListener("click", resetForm);
+
+  $("refreshButton").addEventListener("click", async () => {
+    try {
+      await loadProducts();
+      notice("listNotice", "Catalogue refreshed.");
+    } catch (err) {
+      notice("listNotice", err.message, true);
+    }
+  });
+
+  $("refreshOrdersButton").addEventListener("click", async () => {
+    try {
+      await loadOrders();
+      notice("ordersNotice", "Orders refreshed.");
+    } catch (err) {
+      notice("ordersNotice", err.message, true);
+    }
+  });
+
+  $("productSearch").addEventListener("input", renderProducts);
+  $("orderSearch").addEventListener("input", renderOrders);
+  $("orderStatusFilter").addEventListener("change", renderOrders);
+  $("payoutStatusFilter").addEventListener("change", renderOrders);
+
+  $("clearOrderFilters").addEventListener("click", () => {
+    $("orderSearch").value = "";
+    $("orderStatusFilter").value = "";
+    $("payoutStatusFilter").value = "";
+    renderOrders();
+  });
+
+  $("exportOrdersButton").addEventListener("click", exportOrdersCsv);
+
+  $("sellingPrice").addEventListener("input", updateProfit);
+  $("supplierCost").addEventListener("input", updateProfit);
+
+  init();
+
 })();
