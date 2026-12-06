@@ -90,7 +90,7 @@
 
     const [pResult, sResult] = await Promise.all([
       supabase.from("products")
-        .select("id,sku,name,category,description,image_url,selling_price,compare_at_price,variants,is_active")
+        .select("id,sku,name,category,description,image_url,gallery_images,selling_price,compare_at_price,variants,is_active")
         .order("created_at", { ascending: false }),
 
       supabase.from("product_sourcing")
@@ -178,6 +178,7 @@ Type the exact SKU to confirm: ${p.sku}`);
     $("name").value = p.name || "";
     $("category").value = p.category || "Other";
     $("imageUrl").value = p.image_url || "";
+    $("galleryImages").value = Array.isArray(p.gallery_images) ? p.gallery_images.join("\n") : "";
     $("description").value = p.description || "";
     $("sellingPrice").value = p.selling_price ?? "";
     $("comparePrice").value = p.compare_at_price ?? "";
@@ -220,6 +221,7 @@ Type the exact SKU to confirm: ${p.sku}`);
         category: $("category").value,
         description: $("description").value.trim() || null,
         image_url: $("imageUrl").value.trim() || null,
+        gallery_images: $("galleryImages").value.split(/\r?\n/).map(url => url.trim()).filter(Boolean).slice(0, 10),
         selling_price: Number($("sellingPrice").value),
         compare_at_price: $("comparePrice").value === ""
           ? null
