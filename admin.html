@@ -1,313 +1,232 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#182b38">
-  <title>BUSYKART | Admin</title>
-  <style>
-    :root{--ink:#182b38;--muted:#718087;--paper:#f7f7f3;--line:#e2e5df;--accent:#bd8066;--green:#dcebe2;--red:#9d3830}
-    *{box-sizing:border-box}
-    body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Arial,sans-serif}
-    header{background:#fff;border-bottom:1px solid var(--line);padding:17px 5%;display:flex;justify-content:space-between;align-items:center}
-    .brand{font-size:25px;font-weight:800;letter-spacing:-1.5px}
-    .brand span{color:var(--accent)}
-    main{max-width:1120px;margin:30px auto;padding:0 18px}
-    .panel{background:#fff;border:1px solid var(--line);padding:22px;margin-bottom:22px}
-    h1{font-size:30px;margin:0 0 5px;letter-spacing:-1px}
-    h2{font-size:20px;margin:0 0 16px}
-    .muted{color:var(--muted)}
-    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-    .field{display:flex;flex-direction:column;gap:5px}
-    label{font-size:13px;font-weight:700;color:#52616a}
-    input,textarea,select{width:100%;border:1px solid #d7ddd8;background:#fff;padding:12px;font:inherit;color:var(--ink);border-radius:2px}
-    textarea{min-height:82px;resize:vertical}
-    .wide{grid-column:1/-1}
-    .check{display:flex;align-items:center;gap:9px}
-    .check input{width:auto}
-    button{border:0;background:var(--ink);color:#fff;padding:12px 17px;font-weight:700;cursor:pointer;border-radius:2px}
-    button.secondary{background:#e9eeea;color:var(--ink)}
-    button.danger{background:#f7e7e5;color:var(--red)}
-    button:disabled{opacity:.55;cursor:wait}
-    .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
-    .notice{padding:11px 13px;margin:12px 0;background:#eef3ef;color:#284b38;display:none;white-space:pre-wrap}
-    .notice.error{background:#fae9e7;color:#8a2e28}
-    #dashboard{display:none}
-    .topline{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-    .table-wrap{overflow-x:auto}
-    table{width:100%;border-collapse:collapse;min-width:700px}
-    th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
-    th{font-size:12px;text-transform:uppercase;color:var(--muted);letter-spacing:.06em}
-    .status{display:inline-block;padding:3px 8px;background:#eee;border-radius:20px;font-size:12px}
-    .status.on{background:var(--green);color:#28543c}
-    .small{font-size:12px;color:var(--muted)}
-    #orderRows input,#orderRows select{min-width:145px;padding:9px}
-    #orderRows input[type="number"]{min-width:105px}
-    #orderRows input[type="datetime-local"]{min-width:190px}
-    .hidden{display:none!important}
-    .price{font-variant-numeric:tabular-nums}
-    .stats-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
-    .stat-card{border:1px solid var(--line);background:#fbfcfa;padding:15px;min-width:0}
-    .stat-card span{display:block;color:var(--muted);font-size:12px;font-weight:700}
-    .stat-card strong{display:block;margin-top:7px;font-size:22px;overflow-wrap:anywhere}
-    .order-tools{display:grid;grid-template-columns:minmax(220px,2fr) minmax(150px,1fr) minmax(150px,1fr) auto;gap:12px;align-items:end;margin:18px 0 8px}
-    .order-tool-actions{display:flex;gap:8px;flex-wrap:wrap}
-    .order-tool-actions button{white-space:nowrap}
-    @media(max-width:900px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.order-tools{grid-template-columns:1fr 1fr}.order-search{grid-column:1/-1}}
-    @media(max-width:480px){.order-tools{grid-template-columns:1fr}.order-search{grid-column:auto}.order-tool-actions button{flex:1}}
-    @media(max-width:650px){
-      .grid{grid-template-columns:1fr}
-      .wide{grid-column:auto}
-      main{margin:20px auto}
-      .panel{padding:16px}
-      h1{font-size:25px}
-    }
 
-    /* Admin catalogue and orders: side-by-side cards on larger screens */
-    .order-card-list,.product-admin-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px;align-items:start}
-    .admin-order-card,.admin-product-card{border:1px solid var(--line);border-radius:12px;padding:16px;background:#fff;min-width:0;}
-    @media(min-width:1100px){.order-card-list,.product-admin-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}}
-    @media(min-width:700px) and (max-width:1099px){.order-card-list,.product-admin-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
-    .admin-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
-    .admin-card-head strong{font-size:16px}
-    .admin-customer{display:grid;grid-template-columns:62px minmax(0,1fr);gap:13px;align-items:center;margin:14px 0}
-    .admin-thumb{width:62px;height:62px;border-radius:9px;object-fit:cover;background:#edf3fb;border:1px solid #e5ebf3}
-    .admin-thumb-fallback{display:grid;place-items:center;color:#54749d;font-size:24px}
-    .admin-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
-    .admin-detail{min-width:0;background:#f7f9fc;border-radius:8px;padding:10px;overflow-wrap:anywhere}
-    .admin-detail span{display:block;color:var(--muted);font-size:11px;font-weight:700;margin-bottom:3px}
-    .admin-detail strong{font-size:13px;font-weight:600}
-    .admin-order-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
-    .admin-order-controls .field{min-width:0}.admin-order-controls .wide-control{grid-column:1/-1}
-    .admin-order-controls input,.admin-order-controls select{min-width:0;padding:10px}
-    .admin-product-card{display:grid;grid-template-columns:86px minmax(0,1fr);gap:14px;align-items:start}
-    .admin-product-card .admin-thumb{width:86px;height:86px}
-    .admin-product-meta{display:flex;gap:7px;flex-wrap:wrap;margin:7px 0;color:var(--muted);font-size:12px}
-    .admin-product-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-    .admin-product-actions button{padding:9px 12px;font-size:12px}
-    .catalogue-search{margin:16px 0}
-    .danger-text{color:var(--red)}
-    @media(max-width:699px){
-      /* Compact horizontal card rails on phones; swipe sideways instead of a long vertical list. */
-      .order-card-list,.product-admin-list{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,86%);grid-template-columns:none;overflow-x:auto;overflow-y:hidden;gap:12px;padding:2px 2px 14px;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;}
-      .admin-order-card,.admin-product-card{padding:12px;scroll-snap-align:start;}
-      .admin-details{grid-template-columns:repeat(2,minmax(0,1fr))}
-      .admin-order-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
-      .admin-order-controls .wide-control{grid-column:1/-1}
-      .admin-product-card{grid-template-columns:70px minmax(0,1fr)}
-      .admin-product-card .admin-thumb{width:70px;height:70px}
-      .order-card-list::-webkit-scrollbar,.product-admin-list::-webkit-scrollbar{height:6px}
-      .order-card-list::-webkit-scrollbar-thumb,.product-admin-list::-webkit-scrollbar-thumb{background:#cbd5dc;border-radius:10px}
-    }
-    @media(max-width:380px){.admin-details,.admin-order-controls{grid-template-columns:1fr}.admin-order-controls .wide-control{grid-column:auto}}
+/* ==========================================
+   BUSYKART ADMIN - COMPACT HORIZONTAL LAYOUT
+   ========================================== */
 
-  </style>
-</head>
-<body>
+/* DESKTOP: THREE CARDS PER ROW */
 
-<header>
-  <div class="brand">BUSYKART<span>.</span> <small style="font-size:12px;font-weight:500;letter-spacing:0">ADMIN</small></div>
-  <div class="small">Private product control</div>
-</header>
+#orderCards,
+#productCards {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  grid-auto-flow: row !important;
+  gap: 14px !important;
+  align-items: start !important;
+  width: 100% !important;
+  margin-top: 14px;
+  overflow: visible !important;
+}
 
-<main>
-  <section id="setupWarning" class="panel hidden">
-    <h1>Configuration needed</h1>
-    <p class="muted">The Supabase settings could not be read. Check that config.js is in the same folder and contains supabaseUrl and supabasePublishableKey.</p>
-  </section>
+#orderCards > *,
+#productCards > * {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+}
 
-  <section id="loginPanel" class="panel">
-    <h1>Admin login</h1>
-    <p class="muted">Sign in with the admin account already added to this Supabase project.</p>
-    <form id="loginForm" class="grid">
-      <div class="field">
-        <label for="email">Email</label>
-        <input id="email" type="email" autocomplete="username" required>
-      </div>
-      <div class="field">
-        <label for="password">Password</label>
-        <input id="password" type="password" autocomplete="current-password" required>
-      </div>
-      <div class="wide">
-        <button id="loginButton" type="submit">Sign in</button>
-      </div>
-    </form>
-    <div class="actions" style="margin-top:10px">
-      <button id="forgotPasswordButton" class="secondary" type="button">Forgot password?</button>
-    </div>
-    <div id="loginNotice" class="notice" role="status"></div>
-    <p class="small">This page uses Supabase authentication. Never put a Supabase secret key in this website.</p>
-  </section>
+.admin-order-card,
+.admin-product-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  height: auto;
+}
 
-  <section id="dashboard">
-    <div class="panel topline">
-      <div>
-        <h1>Product dashboard</h1>
-        <div class="muted">Add products and manage private sourcing details.</div>
-      </div>
-      <button id="logoutButton" class="secondary" type="button">Sign out</button>
-    </div>
+/* ORDER HEADING */
 
-    <section class="panel" id="overviewPanel">
-      <h2>Business overview</h2>
-      <div class="stats-grid">
-        <article class="stat-card"><span>Total orders</span><strong id="statTotalOrders">0</strong></article>
-        <article class="stat-card"><span>Pending orders</span><strong id="statPendingOrders">0</strong></article>
-        <article class="stat-card"><span>Delivered orders</span><strong id="statDeliveredOrders">0</strong></article>
-        <article class="stat-card"><span>Expected margin</span><strong id="statExpectedMargin">₹0</strong></article>
-        <article class="stat-card"><span>Margin received</span><strong id="statReceivedMargin">₹0</strong></article>
-      </div>
-      <p class="small" id="overviewCaption">Based on the latest orders loaded below.</p>
-    </section>
+.admin-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 
-    <section class="panel">
-      <h2 id="formTitle">Add a product</h2>
-      <form id="productForm">
-        <input id="productId" type="hidden">
-        <div class="grid">
-          <div class="field">
-            <label for="sku">Product SKU *</label>
-            <input id="sku" maxlength="60" placeholder="e.g. BK-0001" required>
-          </div>
-          <div class="field">
-            <label for="name">Product name *</label>
-            <input id="name" maxlength="180" required>
-          </div>
-          <div class="field">
-            <label for="category">Category *</label>
-            <select id="category" required>
-              <option value="Lifestyle">Lifestyle</option>
-              <option value="Men">Men</option>
-              <option value="Women">Women</option>
-              <option value="Trending">Trending</option>
-              <option value="Home">Home</option>
-              <option value="Beauty">Beauty</option>
-              <option value="Electronics">Electronics</option>
-              <option value="Accessories">Accessories</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="imageUrl">Main product image URL</label>
-            <input id="imageUrl" type="url" placeholder="https://...">
-          </div>
-          <div class="field wide">
-            <label for="galleryImages">Additional product photo URLs</label>
-            <textarea id="galleryImages" placeholder="Paste one image URL per line (up to 10 additional photos)"></textarea>
-            <p class="small">The main image is photo 1. Add up to 10 more image links, one URL per line. Use direct image links that end in .jpg, .png, .webp or a supported image URL.</p>
-          </div>
-          <div class="field wide">
-            <label for="description">Description</label>
-            <textarea id="description" maxlength="2000"></textarea>
-          </div>
-          <div class="field">
-            <label for="sellingPrice">Selling price (₹) *</label>
-            <input id="sellingPrice" type="number" min="0" step="0.01" required>
-          </div>
-          <div class="field">
-            <label for="comparePrice">Compare-at price (₹)</label>
-            <input id="comparePrice" type="number" min="0" step="0.01">
-          </div>
-          <div class="field">
-            <label for="supplierName">Supplier name (private)</label>
-            <input id="supplierName" placeholder="Meesho">
-          </div>
-          <div class="field">
-            <label for="supplierCost">Supplier cost (₹, private)</label>
-            <input id="supplierCost" type="number" min="0" step="0.01">
-          </div>
-          <div class="field wide">
-            <label for="supplierUrl">Supplier product link (private)</label>
-            <input id="supplierUrl" type="url" placeholder="https://...">
-          </div>
-          <div class="field wide">
-            <label for="internalNotes">Internal notes (private)</label>
-            <textarea id="internalNotes" placeholder="Size, colour, stock checks, delivery notes..."></textarea>
-          </div>
-          <div class="field">
-            <label for="variants">Variants (JSON, optional)</label>
-            <textarea id="variants" placeholder='{"sizes":["S","M","L"],"colours":["Black"]}'></textarea>
-          </div>
-          <div class="field">
-            <label>Estimated gross profit</label>
-            <input id="profitPreview" readonly value="Enter both prices">
-          </div>
-          <div class="wide check">
-            <input id="isActive" type="checkbox" checked>
-            <label for="isActive">Show this product on the public BUSYKART website</label>
-          </div>
-        </div>
-        <div class="actions">
-          <button id="saveButton" type="submit">Save product</button>
-          <button id="resetButton" class="secondary" type="button">Clear form</button>
-        </div>
-        <div id="formNotice" class="notice" role="status"></div>
-      </form>
-    </section>
+.admin-card-head strong {
+  font-size: 14px !important;
+}
 
-    <section class="panel" id="ordersPanel">
-      <div class="topline">
-        <div>
-          <h2>Customer orders</h2>
-          <p class="small">Private customer details and order status. Keep this page restricted to your admin account.</p>
-        </div>
-        <button id="refreshOrdersButton" class="secondary" type="button">Refresh orders</button>
-      </div>
-      <div class="order-tools">
-        <div class="field order-search">
-          <label for="orderSearch">Search orders</label>
-          <input id="orderSearch" type="search" placeholder="Customer, phone, BUSYKART ID, Meesho ID...">
-        </div>
-        <div class="field">
-          <label for="orderStatusFilter">BUSYKART status</label>
-          <select id="orderStatusFilter">
-            <option value="">All statuses</option>
-            <option>Pending</option><option>Confirmed</option><option>Ordered from Meesho</option>
-            <option>Shipped</option><option>Delivered</option><option>Cancelled</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="payoutStatusFilter">Payout status</label>
-          <select id="payoutStatusFilter">
-            <option value="">All payout statuses</option>
-            <option value="not_received">Not received</option><option value="pending">Pending</option>
-            <option value="received">Received</option><option value="failed">Failed</option>
-          </select>
-        </div>
-        <div class="order-tool-actions">
-          <button id="clearOrderFilters" class="secondary" type="button">Clear filters</button>
-          <button id="exportOrdersButton" type="button">Export CSV</button>
-        </div>
-      </div>
-      <p class="small" id="orderResultsCount">Loading orders...</p>
-      <div id="ordersNotice" class="notice" role="status"></div>
-      <div id="orderCards" class="order-card-list" aria-live="polite">
-        <p class="small">Loading orders...</p>
-      </div>
-    </section>
+/* CUSTOMER INFORMATION */
 
-    <section class="panel">
-      <div class="topline">
-        <div>
-          <h2>Product catalogue</h2>
-          <p class="small">Supplier links and costs are stored separately from the public product catalogue.</p>
-        </div>
-        <button id="refreshButton" class="secondary" type="button">Refresh list</button>
-      </div>
-      <div class="field catalogue-search">
-        <label for="productSearch">Find a product</label>
-        <input id="productSearch" type="search" placeholder="Search product name, SKU or category...">
-      </div>
-      <div id="listNotice" class="notice" role="status"></div>
-      <div id="productCards" class="product-admin-list" aria-live="polite">
-        <p class="small">Loading products...</p>
-      </div>
-    </section>
-  </section>
-</main>
+.admin-customer {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 9px;
+  align-items: center;
+  margin: 10px 0;
+}
 
-<script src="config.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="admin.js"></script>
-</body>
-</html>
+.admin-thumb {
+  width: 48px !important;
+  height: 48px !important;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.admin-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 7px;
+  margin: 9px 0;
+}
+
+.admin-detail {
+  min-width: 0;
+  padding: 8px !important;
+  background: #f7f9fc;
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}
+
+.admin-detail span {
+  display: block;
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.admin-detail strong {
+  font-size: 12px !important;
+  font-weight: 600;
+}
+
+.admin-order-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.admin-order-controls .field {
+  min-width: 0;
+}
+
+.admin-order-controls .wide-control {
+  grid-column: 1 / -1;
+}
+
+.admin-order-controls input,
+.admin-order-controls select {
+  min-width: 0 !important;
+  padding: 8px !important;
+  font-size: 12px;
+}
+
+/* PRODUCT CARDS */
+
+.admin-product-card {
+  display: grid !important;
+  grid-template-columns: 65px minmax(0, 1fr) !important;
+  gap: 10px !important;
+  align-items: start;
+}
+
+.admin-product-card .admin-thumb {
+  width: 65px !important;
+  height: 65px !important;
+}
+
+.admin-product-card h3 {
+  font-size: 14px;
+  line-height: 1.35;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-product-meta {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.admin-product-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.admin-product-actions button {
+  padding: 7px 9px !important;
+  font-size: 11px !important;
+}
+
+/* TABLET */
+
+@media (min-width: 651px) and (max-width: 1050px) {
+  #orderCards,
+  #productCards {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+/* MOBILE: HORIZONTAL SWIPEABLE CARDS */
+
+@media (max-width: 650px) {
+  #orderCards,
+  #productCards {
+    display: grid !important;
+    grid-template-columns: none !important;
+    grid-auto-columns: 88% !important;
+    grid-auto-flow: column !important;
+    gap: 12px !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    padding: 4px 2px 14px !important;
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #orderCards > *,
+  #productCards > * {
+    width: 100% !important;
+    min-width: 0 !important;
+    scroll-snap-align: start;
+  }
+
+  .admin-order-card,
+  .admin-product-card {
+    padding: 11px !important;
+  }
+
+  .admin-product-card {
+    grid-template-columns: 58px minmax(0, 1fr) !important;
+  }
+
+  .admin-product-card .admin-thumb {
+    width: 58px !important;
+    height: 58px !important;
+  }
+
+  #orderCards::-webkit-scrollbar,
+  #productCards::-webkit-scrollbar {
+    height: 5px;
+  }
+
+  #orderCards::-webkit-scrollbar-thumb,
+  #productCards::-webkit-scrollbar-thumb {
+    background: #bdcbd2;
+    border-radius: 10px;
+  }
+}
+
+/* VERY SMALL PHONES */
+
+@media (max-width: 380px) {
+  .admin-details {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .admin-order-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
