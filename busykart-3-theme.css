@@ -596,3 +596,19 @@ body:has(#cart-drawer.open) {
 
 /* Image-led category cards and Daily Edit cards */
 @media(max-width:600px){.category-tile{min-height:175px;padding:17px}.category-tile strong{font-size:21px}.art-card{background-position:center}.hero-art{min-height:270px}}
+
+
+/* Product photo carousel */
+#product-modal .modal-media{min-width:0;min-height:300px;background:var(--tone,#eaf2ff);display:flex;flex-direction:column;justify-content:center;padding:16px;}
+#product-modal .product-gallery{width:100%;max-width:520px;margin:auto;min-width:0;}
+#product-modal .gallery-stage{position:relative;width:100%;aspect-ratio:1/1;background:#f4f6f8;border-radius:16px;overflow:hidden;touch-action:pan-y;}
+#product-modal .gallery-stage>img{display:block;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;}
+#product-modal .gallery-arrow{position:absolute;top:50%;transform:translateY(-50%);width:38px;height:38px;border:0;border-radius:50%;background:rgba(255,255,255,.94);color:#174a91;font-size:27px;line-height:1;box-shadow:0 3px 12px rgba(0,0,0,.12);cursor:pointer;}
+#product-modal .gallery-prev{left:10px}#product-modal .gallery-next{right:10px}
+#product-modal .gallery-count{position:absolute;right:10px;bottom:10px;padding:5px 9px;border-radius:20px;background:rgba(18,36,55,.76);color:white;font-size:11px;}
+#product-modal .gallery-thumbnails{display:flex;gap:8px;overflow-x:auto;padding:12px 2px 3px;scrollbar-width:thin;}
+#product-modal .gallery-thumb{flex:0 0 58px;width:58px;height:58px;padding:3px;border:1px solid #dce4ed;border-radius:9px;background:#fff;cursor:pointer;overflow:hidden;}
+#product-modal .gallery-thumb.active{border:2px solid #174a91;padding:2px;}
+#product-modal .gallery-thumb img{width:100%;height:100%;object-fit:cover;border-radius:5px;}
+#product-modal .modal-art{width:100%;height:100%;min-height:300px;}
+@media(max-width:600px){#product-modal .modal-media{min-height:0;height:auto;padding:12px 14px 8px;}#product-modal .product-gallery{max-width:100%;}#product-modal .gallery-stage{max-height: min(38dvh,300px);aspect-ratio:1/1;}#product-modal .gallery-thumb{flex-basis:52px;width:52px;height:52px;}#product-modal .modal-art{min-height:175px;height: min(34dvh,245px);}}
