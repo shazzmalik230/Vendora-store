@@ -73,19 +73,42 @@
    if(error) console.warn("Could not clear saved customer bag:",error.message);
  }
  function productById(id){return products.find(p=>p.id.toLowerCase()===id.toLowerCase())}
- function productCard(p){return `<article class="product-card" data-open="${p.id}"><div class="product-visual" style="--tone:${p.tone}">${p.imageUrl?`<img src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.name)}" loading="lazy" style="width:100%;height:100%;object-fit:cover">`:`<span class="product-emoji">${p.emoji}</span>`}<span class="product-badge">${escapeHtml(p.badge||p.category)}</span><button class="quick-add" data-action="add" data-id="${p.id}">Add to bag +</button></div><div class="product-info"><div class="product-info-top"><div><h3>${escapeHtml(p.name)}</h3><span class="product-id">${p.id}</span></div><span class="product-price">${money(p.price)}</span></div><div class="product-kind">${"BUSYKART selection · Order enquiry"}</div></div></article>`}
+ function productCard(p){const cardImage=p.imageUrl||(p.galleryImages||[])[0]||"";return `<article class="product-card" data-open="${p.id}"><div class="product-visual" style="--tone:${p.tone}">${cardImage?`<img src="${escapeHtml(cardImage)}" alt="${escapeHtml(p.name)}" loading="lazy" style="width:100%;height:100%;object-fit:cover">`:`<span class="product-emoji">${p.emoji}</span>`}<span class="product-badge">${escapeHtml(p.badge||p.category)}</span><button class="quick-add" data-action="add" data-id="${p.id}">Add to bag +</button></div><div class="product-info"><div class="product-info-top"><div><h3>${escapeHtml(p.name)}</h3><span class="product-id">${p.id}</span></div><span class="product-price">${money(p.price)}</span></div><div class="product-kind">${"BUSYKART selection · Order enquiry"}</div></div></article>`}
  function renderProducts(){
    let list=products.filter(p=>(activeCategory==="All"||p.category===activeCategory)&&(p.name+" "+p.id+" "+p.category).toLowerCase().includes(activeQuery));
    const sort=$("#sort-filter")?.value;
    if(sort==="low")list.sort((a,b)=>a.price-b.price);if(sort==="high")list.sort((a,b)=>b.price-a.price);
    grid.innerHTML=list.map(productCard).join("");$("#empty-state").hidden=list.length>0;
  }
+ function productGallery(p){
+   const extra=Array.isArray(p.galleryImages)?p.galleryImages:[];
+   return [...new Set([p.imageUrl,...extra].filter(Boolean))];
+ }
  function showProduct(p){
    recentlyViewed=[p.id,...recentlyViewed.filter(id=>id!==p.id)].slice(0,12);
    localStorage.setItem("busykart-recent",JSON.stringify(recentlyViewed));
    feedback("open");
    const modal=$("#product-modal");
-   $("#modal-content").innerHTML=`<div class="modal-layout"><div class="modal-art" style="--tone:${p.tone}">${p.imageUrl?`<img src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.name)}" style="width:100%;height:100%;object-fit:cover">`:p.emoji}</div><div class="modal-details"><span class="eyebrow">${escapeHtml(p.category)} / ${p.id}</span><h2>${escapeHtml(p.name)}</h2><span class="modal-id">BUSYKART PRODUCT</span><div class="modal-price">${money(p.price)} ${p.compareAt?`<del style="font-size:12px;color:#9aa2a0;font-weight:400;margin-left:7px">${money(p.compareAt)}</del>`:""}</div><p>${escapeHtml(p.description)}</p><p><b>Product ID:</b> ${p.id}</p><div class="modal-actions"><button class="btn btn-dark" id="modal-add">Add to bag +</button><button class="btn" style="background:#e9eee8" id="modal-order">Buy now ↗</button></div><p class="tiny-note">Supplier availability, delivery fee, payment method and return terms must be confirmed before order acceptance.</p></div></div>`;
+   const gallery=productGallery(p);
+   let galleryIndex=0;
+   const galleryMarkup=gallery.length?`<div class="product-gallery" data-gallery>
+     <div class="gallery-stage" id="gallery-stage"><img id="gallery-main-image" src="${escapeHtml(gallery[0])}" alt="${escapeHtml(p.name)} photo 1 of ${gallery.length}" draggable="false">
+       ${gallery.length>1?`<button class="gallery-arrow gallery-prev" type="button" aria-label="Previous photo" data-gallery-step="-1">‹</button><button class="gallery-arrow gallery-next" type="button" aria-label="Next photo" data-gallery-step="1">›</button>`:""}
+       <span class="gallery-count" id="gallery-count">1 / ${gallery.length}</span>
+     </div>
+     ${gallery.length>1?`<div class="gallery-thumbnails" aria-label="Product photos">${gallery.map((url,i)=>`<button type="button" class="gallery-thumb ${i===0?"active":""}" data-gallery-index="${i}" aria-label="View photo ${i+1}"><img src="${escapeHtml(url)}" alt=""></button>`).join("")}</div>`:""}
+   </div>`:`<div class="modal-art" style="--tone:${p.tone}">${p.emoji}</div>`;
+   $("#modal-content").innerHTML=`<div class="modal-layout"><div class="modal-media" style="--tone:${p.tone}">${galleryMarkup}</div><div class="modal-details"><span class="eyebrow">${escapeHtml(p.category)} / ${escapeHtml(p.id)}</span><h2>${escapeHtml(p.name)}</h2><span class="modal-id">BUSYKART PRODUCT</span><div class="modal-price">${money(p.price)} ${p.compareAt?`<del style="font-size:12px;color:#9aa2a0;font-weight:400;margin-left:7px">${money(p.compareAt)}</del>`:""}</div><p>${escapeHtml(p.description)}</p><p><b>Product ID:</b> ${escapeHtml(p.id)}</p><div class="modal-actions"><button class="btn btn-dark" id="modal-add">Add to bag +</button><button class="btn" style="background:#e9eee8" id="modal-order">Buy now ↗</button></div><p class="tiny-note">Supplier availability, delivery fee, payment method and return terms must be confirmed before order acceptance.</p></div></div>`;
+   const setGallery=(next)=>{
+     if(!gallery.length)return;
+     galleryIndex=(next+gallery.length)%gallery.length;
+     const img=$("#gallery-main-image"); img.src=gallery[galleryIndex]; img.alt=`${p.name} photo ${galleryIndex+1} of ${gallery.length}`;
+     const count=$("#gallery-count"); if(count)count.textContent=`${galleryIndex+1} / ${gallery.length}`;
+     $("#modal-content").querySelectorAll("[data-gallery-index]").forEach((b,i)=>b.classList.toggle("active",i===galleryIndex));
+   };
+   $("#modal-content").querySelectorAll("[data-gallery-step]").forEach(b=>b.addEventListener("click",()=>setGallery(galleryIndex+Number(b.dataset.galleryStep))));
+   $("#modal-content").querySelectorAll("[data-gallery-index]").forEach(b=>b.addEventListener("click",()=>setGallery(Number(b.dataset.galleryIndex))));
+   const stage=$("#gallery-stage"); if(stage){let startX=0;stage.addEventListener("touchstart",e=>{startX=e.changedTouches[0].clientX},{passive:true});stage.addEventListener("touchend",e=>{const dx=e.changedTouches[0].clientX-startX;if(Math.abs(dx)>40)setGallery(galleryIndex+(dx<0?1:-1))},{passive:true});}
    $("#modal-add").onclick=()=>{addToCart(p.id);modal.close()};$("#modal-order").onclick=()=>{modal.close();openCheckout([{id:p.id,qty:1}])}
    modal.showModal();
  }
@@ -333,7 +356,7 @@
      const response=await fetch(`${url}/rest/v1/products?select=*&is_active=eq.true&order=created_at.desc`,{headers:{apikey:key,Authorization:`Bearer ${key}`}});
      if(!response.ok)throw new Error(`Catalogue request failed (${response.status})`);
      const rows=await response.json();
-     products=rows.map(r=>({databaseId:r.id,id:r.sku||r.id,name:r.name,category:r.category||"Lifestyle",price:Number(r.selling_price||0),compareAt:r.compare_at_price?Number(r.compare_at_price):null,type:"direct",emoji:"✳",tone:"#e4e9e4",badge:"BUSYKART PICK",description:r.description||"",imageUrl:r.image_url||""})).filter(p=>p.id&&p.name&&p.price>=0);
+     products=rows.map(r=>({databaseId:r.id,id:r.sku||r.id,name:r.name,category:r.category||"Lifestyle",price:Number(r.selling_price||0),compareAt:r.compare_at_price?Number(r.compare_at_price):null,type:"direct",emoji:"✳",tone:"#e4e9e4",badge:"BUSYKART PICK",description:r.description||"",imageUrl:r.image_url||"",galleryImages:Array.isArray(r.gallery_images)?r.gallery_images:[]})).filter(p=>p.id&&p.name&&p.price>=0);
      if(!currentSession?.user){
        const stored=JSON.parse(localStorage.getItem("vendora-cart")||"[]");
        cart=stored.filter(item=>products.some(p=>p.id===item.id));
